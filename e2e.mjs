@@ -3,9 +3,16 @@
 // 会真的问一次、开一次题，花学习者的额度。用临时数据目录另起一个服务来测，见 AGENTS.md。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 const [base, q, outDir, waitSec = '150'] = process.argv.slice(2);
-const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const prof = fs.mkdtempSync(outDir + '/prof-');
+const chrome = process.env.CHROME || [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ...[process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean).flatMap((d) => [
+    path.join(d, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(d, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+  ]),
+].find((p) => fs.existsSync(p));
+const prof = fs.mkdtempSync(path.join(outDir, 'prof-'));
 const p = spawn(chrome, ['--headless=new', '--remote-debugging-port=9333', '--user-data-dir=' + prof, '--window-size=1500,950', 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let tabs;
@@ -36,4 +43,7 @@ for (;;) {
 await sleep(4000);
 await shot('e2e-3-done');
 console.log('final:', await ev(`JSON.stringify({title:document.title,crumb:document.getElementById('crumbs').textContent,figs:document.querySelectorAll('#main .view-fig').length,starters:document.querySelectorAll('.fq').length})`));
-ws.close(); p.kill(); fs.rmSync(prof, { recursive: true, force: true });
+ws.close(); p.kill();
+// Windows 上 Chrome 退出后还会占着资料目录一小会儿
+await new Promise((r) => (p.exitCode !== null ? r() : p.on('exit', r)));
+fs.rmSync(prof, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });

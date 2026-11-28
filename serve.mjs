@@ -6,7 +6,7 @@
 //   node serve.mjs run        在前台运行（看日志、调试用）
 // 每个学习项目在数据目录下的 <项目>/ 里：topic.json 是项目本身，data/qa/ 是问答（一问一个 JSON 文件），
 // files/ 是页面上的 AI 存下的资料。
-// 页面里提问，走这台电脑上 Claude Code 的登录（claude -p），花的是它的额度。
+// 页面里提问，交给这台电脑上的命令行 AI：Antigravity（agy）或 Claude Code（claude -p），走学习者自己的登录，花的是它的额度。
 // 它能上网查；只读得到这个项目的文件夹和 topic.json 里 sources 写的路径（数据目录的 settings.json 里
 // readAnywhere 为 true 时，整台电脑都读得到）；只能往这个项目的 files/ 里写，不能运行命令。
 import http from 'node:http';
@@ -73,7 +73,7 @@ async function open(slug) {
   if (!st) {
     fs.mkdirSync(ROOT, { recursive: true });
     const log = fs.openSync(LOG_FILE, 'a');
-    spawn(process.execPath, [SELF, 'run'], { detached: true, stdio: ['ignore', log, log] }).unref();
+    spawn(process.execPath, [SELF, 'run'], { detached: true, stdio: ['ignore', log, log], windowsHide: true }).unref();
     for (let i = 0; i < 50 && !st; i++) {
       await sleep(100);
       st = await status();
@@ -84,8 +84,13 @@ async function open(slug) {
     }
   }
   const url = BASE + '/' + (slug ? slug + '/' : '');
-  execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {});
+  openBrowser(url);
   console.log(`Vibe Learning：${url}`);
+}
+
+function openBrowser(url) {
+  if (process.platform === 'win32') execFile('rundll32', ['url.dll,FileProtocolHandler', url], { windowsHide: true }, () => {});
+  else execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {});
 }
 
 async function stop(quiet) {
@@ -94,7 +99,7 @@ async function stop(quiet) {
     if (!quiet) console.log('服务没在运行。');
     return;
   }
-  try { process.kill(st.pid); } catch { /* 已经退出 */ }
+  await killTree(st.pid);
   for (let i = 0; i < 30 && (await status()); i++) await sleep(100);
   if (!quiet) console.log('服务已关闭。');
 }
@@ -123,7 +128,7 @@ async function handle(req, res) {
     if (req.method !== 'DELETE' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) return json(res, 415, { error: 'type' });
   }
   const url = new URL(req.url, BASE);
-  if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE });
+  if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE, agent: agentName() });
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
   const parts = url.pathname.split('/').filter(Boolean);
@@ -259,18 +264,19 @@ async function newTopic(req, res) {
 // 首页卡片上的「删除」：整个项目挪进数据目录的 _deleted/<日期时间>-<项目>/，首页就不列了；
 // 删错了，把它挪回数据目录、去掉前面的日期时间就回来了。还在给它开题、回答的 AI 先停掉。
 // 课程的一集不在这里删：它是照一门课的笔记做出来的，首页上也是一门课一张卡片
-function deleteTopic(res, slug) {
+async function deleteTopic(res, slug) {
   slug = String(slug ?? '');
   const dir = path.join(ROOT, slug);
   if (!SLUG.test(slug) || !fs.existsSync(path.join(dir, 'topic.json'))) return json(res, 404, { error: 'not_found' });
   if (readJson(path.join(dir, 'topic.json'))?.course) return json(res, 409, { error: 'course' });
-  for (const run of RUNS.get(dir) ?? []) run.kill();
+  // Windows 上进程还开着，它的工作目录就挪不动：先等它们真的退出
+  await Promise.all([...(RUNS.get(dir) ?? [])].map((run) => run.kill()));
   const d = new Date();
   const p2 = (n) => String(n).padStart(2, '0');
   const stamp = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
   const to = path.join(ROOT, '_deleted', stamp + '-' + slug);
   fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.renameSync(dir, to);
+  retry(() => fs.renameSync(dir, to), 5, 150);
   console.log(new Date().toISOString(), '删了项目', slug, '→', path.relative(ROOT, to));
   return json(res, 200, { ok: true });
 }
@@ -338,7 +344,17 @@ function writeJson(f, v) {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   const tmp = `${f}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(v, null, 2) + '\n');
-  fs.renameSync(tmp, f);
+  retry(() => fs.renameSync(tmp, f), 3, 50);
+}
+
+// Windows 上杀毒软件、刚退出的进程会短暂占着文件，挪不动就等一下再试
+function retry(fn, times, ms) {
+  for (let i = 1; ; i++) {
+    try { return fn(); } catch (e) {
+      if (i >= times || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    }
+  }
 }
 
 function listCol(data, col, orderBy) {
@@ -426,7 +442,7 @@ function sendVideo(req, res, dir) {
 function rev(dir) {
   const mtime = (f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
   const files = listFiles(dir);
-  const out = { page: codeRev(), topic: mtime(path.join(dir, 'topic.json')), files: files.length + ':' + (files[0]?.mtime ?? 0), docs: {} };
+  const out = { agent: agentName(), page: codeRev(), topic: mtime(path.join(dir, 'topic.json')), files: files.length + ':' + (files[0]?.mtime ?? 0), docs: {} };
   for (const col of COLS) {
     let names = [];
     try { names = fs.readdirSync(path.join(dir, 'data', col)); } catch { continue; }
@@ -462,13 +478,19 @@ async function ask(req, res, dir) {
 }
 
 // ---------- 本机的 AI ----------
+// 两种命令行 AI，对外一个样（startAgent）：
+//   agy：Antigravity CLI（agy -p），走学习者自己 Antigravity 的登录和额度。Windows 上装了它就默认用它
+//   claude：Claude Code（claude -p），走学习者自己 Claude Code 的登录和额度。Mac 上默认用它
+// 用哪个：环境变量 VIBE_LEARNING_AGENT > 数据目录 settings.json 的 agent > 看这台电脑装了哪个
 // tools：learn（回答问题：能读、能搜、能上网查，只能往 files/ 里写）、research（开题：能读、能上网查，不写）、none。
-// 读：默认只读得到这个项目的文件夹（工作目录）和 sources 里写的路径（--add-dir）；settings.json 里 readAnywhere 为 true 时整台电脑都能读
-// 返回 { done: Promise<{ text, model } 或 { error, message, text }>, kill }
+// 读：默认只读得到这个项目的文件夹（工作目录）和 sources 里写的路径；settings.json 里 readAnywhere 为 true 时整台电脑都能读
+// 返回 { done: Promise<{ text, model } 或 { error, message, text }>, kill: () => Promise（进程真的退出了才完成） }
 const SYSTEM = '你在学习者自己电脑上的学习页面里当导师。回答格式、规则和材料都在用户消息里，严格照着做。';
-// 只有一档：Opus，思考力度 high。xhigh 一个回答常要一到四分钟；medium 和 low 快不了多少，还常把 JSON 写坏，页面就丢字丢图
+// Claude 只有一档：Opus，思考力度 high。xhigh 一个回答常要一到四分钟；medium 和 low 快不了多少，还常把 JSON 写坏，页面就丢字丢图
 const CLAUDE_MODEL = 'opus';
 const CLAUDE_EFFORT = 'high';
+// agy：模型默认用它自己设好的那个（agy models 列出能用的），思考力度 high；settings.json 的 model、effort 或环境变量可以换
+const AGY_EFFORT = 'high';
 // 每种是 [能用的工具, 不用问就允许的]；没列进第二项的，--permission-mode dontAsk 下一律拒绝。
 // 工作目录和 --add-dir 的目录里本来就能读、能搜，不用列；写文件归 Edit(…) 管（也管 Write）
 const CLAUDE_TOOLS = {
@@ -476,8 +498,16 @@ const CLAUDE_TOOLS = {
   research: ['Read,Grep,Glob,WebSearch,WebFetch', 'WebSearch,WebFetch'],
 };
 const READ_ANYWHERE = 'Read,Grep,Glob';
-const NARROW = '\n\n这台电脑上，你只读得到这个学习项目的文件夹，和材料里列出的资料路径，别处的文件读不到。学习者想让你读他电脑上别的文件，可以在 Claude Code 里说「让 Vibe Learning 能读我电脑上的文件」。';
-// 数据目录下的 settings.json：{ "readAnywhere": true } 让页面上的 AI 能读整台电脑的文件
+const NARROW = '\n\n这台电脑上，你只读得到这个学习项目的文件夹，和材料里列出的资料路径，别处的文件读不到。学习者想让你读他电脑上别的文件，可以在 Antigravity 或 Claude Code 里说「让 Vibe Learning 能读我电脑上的文件」。';
+// agy 读了不让读的文件，不是报个错接着答，而是这一轮直接结束、什么也没说；它也挡不住往项目文件夹根上新建文件。都在提示词里交代
+const AGY_NARROW = '读别处的文件会被挡住，这一次回答就直接断了，所以不要去读。';
+const AGY_RULES = {
+  learn: '\n\n你不能运行命令。要存资料，只能存进这个项目的 files/ 文件夹，别的地方一个文件也不要写、不要改。',
+  research: '\n\n你不能运行命令，也不要写任何文件。',
+  none: '\n\n这次不用任何工具，直接回答。',
+};
+// 数据目录下的 settings.json：{ "readAnywhere": true } 让页面上的 AI 能读整台电脑的文件；
+// agent（agy 或 claude）、model、effort 可以指定用哪个 AI、哪个模型、多大思考力度
 function settings() {
   const s = readJson(path.join(ROOT, 'settings.json'));
   return s && typeof s === 'object' ? s : {};
@@ -487,7 +517,7 @@ function sourceDirs(cwd) {
   const topic = readJson(path.join(cwd, 'topic.json'));
   const out = new Set();
   for (const s of Array.isArray(topic?.sources) ? topic.sources : []) {
-    const p = typeof s?.path === 'string' ? s.path.replace(/^~(?=\/|$)/, os.homedir()) : '';
+    const p = typeof s?.path === 'string' ? s.path.replace(/^~(?=[/\\]|$)/, os.homedir()) : '';
     if (!p || !path.isAbsolute(p)) continue;
     try { out.add(fs.statSync(p).isDirectory() ? p : path.dirname(p)); } catch { /* 不在了 */ }
   }
@@ -495,6 +525,53 @@ function sourceDirs(cwd) {
 }
 // 从 Claude Code 里启动时会带上这些，传给子进程会让它以为自己是嵌套会话
 const SESSION_ENV = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_PID', 'CLAUDE_EFFORT'];
+// 从 Antigravity 桌面端启动时带上的，同理
+const isSessionEnv = (k) => SESSION_ENV.includes(k) || k.startsWith('ANTIGRAVITY_') || k === 'AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP';
+
+// 用哪个 AI：环境变量 VIBE_LEARNING_AGENT > settings.json 的 agent > 这台电脑装了哪个（Windows 先找 agy，别处先找 claude）
+const AGENTS = ['agy', 'claude'];
+function agentName() {
+  const want = String(process.env.VIBE_LEARNING_AGENT || settings().agent || '').trim().toLowerCase();
+  if (AGENTS.includes(want)) return want;
+  const order = process.platform === 'win32' ? ['agy', 'claude'] : ['claude', 'agy'];
+  return order.find((n) => resolveCli(n)) ?? order[0];
+}
+// 找命令行程序的完整路径：先找 PATH，再找常见的安装位置（从桌面快捷方式打开时，PATH 里常常少了它们）
+const CLI_FOUND = new Map();
+function resolveCli(name) {
+  const hit = CLI_FOUND.get(name);
+  if (hit && fs.existsSync(hit)) return hit;
+  const home = os.homedir();
+  const win = process.platform === 'win32';
+  const exts = win ? String(process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean) : [''];
+  const extra = win
+    ? [path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'agy', 'bin'), path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm'), path.join(home, '.local', 'bin')]
+    : [path.join(home, '.local', 'bin'), path.join(home, '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin'];
+  for (const d of [...String(process.env.PATH || '').split(path.delimiter), ...extra]) {
+    const dir = d.trim().replace(/^"(.*)"$/, '$1');
+    if (!dir) continue;
+    for (const e of exts) {
+      const f = path.join(dir, name + e);
+      try { if (fs.statSync(f).isFile()) { CLI_FOUND.set(name, f); return f; } } catch { /* 没有 */ }
+    }
+  }
+  return null;
+}
+// Windows 上 npm 装的命令是 .cmd，Node 不能直接运行，要经 cmd.exe，参数照 cross-spawn 的办法转义（cmd 里换行会断开命令，换成空格）
+const CMD_META = /([()\][%!^"`<>&|;, *?])/g;
+function spawnCli(file, args, opts) {
+  if (process.platform !== 'win32' || !/\.(cmd|bat)$/i.test(file)) return spawn(file, args, opts);
+  const quote = (a) => `"${String(a).replace(/\r?\n/g, ' ').replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, '$1$1')}"`.replace(CMD_META, '^$1');
+  const line = [path.normalize(file).replace(CMD_META, '^$1'), ...args.map(quote)].join(' ');
+  return spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], { ...opts, windowsVerbatimArguments: true });
+}
+// 停掉一个进程和它开出来的所有子进程。Windows 上只杀它自己，孙进程会留下、还锁着项目文件夹
+function killTree(pid) {
+  if (!pid) return Promise.resolve();
+  if (process.platform === 'win32') return new Promise((r) => execFile('taskkill', ['/pid', String(pid), '/t', '/f'], { windowsHide: true }, () => r()));
+  try { process.kill(pid, 'SIGTERM'); } catch { /* 已经退出 */ }
+  return Promise.resolve();
+}
 
 // 每个项目正在跑的 AI（开题、回答），删项目时先停掉
 const RUNS = new Map();
@@ -505,63 +582,143 @@ function runAgent(opts) {
   run.done.then(() => { set.delete(run); if (!set.size && RUNS.get(opts.cwd) === set) RUNS.delete(opts.cwd); });
   return run;
 }
-function startAgent({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
+function startAgent(opts) {
+  const name = agentName();
+  const file = resolveCli(name);
+  if (!file) return { done: Promise.resolve({ error: 'no_cli', message: `找不到 ${name}`, text: '' }), kill: () => Promise.resolve() };
+  return (name === 'agy' ? startAgy : startClaude)(file, opts);
+}
+
+// 起一个命令行 AI：提示词从 stdin 进（Windows 的命令行放不下这么长），输出一行一个 JSON，交给 onLine；
+// 没给出结果就退出了，交给 onEnd
+function launch(file, args, { cwd, env, input, label, onLine, onEnd }) {
+  const st = { text: '', stderr: '', over: false };
+  let settle;
+  const done = new Promise((r) => { settle = r; });
+  const finish = (o) => { if (!st.over) { st.over = true; settle(o); } };
+  const child = spawnCli(file, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const closed = new Promise((r) => child.on('close', r));
+  child.on('error', (e) => finish({ error: e.code === 'ENOENT' ? 'no_cli' : 'upstream_error', message: e.message, text: st.text }));
+  child.stdin.on('error', () => {});
+  child.stdin.end(input);
+  child.stderr.on('data', (b) => { st.stderr = (st.stderr + b).slice(-4000); });
+  readline.createInterface({ input: child.stdout }).on('line', (line) => {
+    let o;
+    try { o = JSON.parse(line); } catch { return; }
+    onLine(o, st, finish);
+  });
+  child.on('close', () => {
+    if (st.over) return;
+    if (st.stderr.trim()) console.error(new Date().toISOString(), label + '：', st.stderr.trim().slice(-800));
+    onEnd(st, finish);
+  });
+  const kill = () => {
+    finish({ error: 'cancelled', text: st.text });
+    if (child.exitCode === null && child.signalCode === null) killTree(child.pid);
+    return Promise.race([closed, sleep(3000)]);
+  };
+  return { done, kill };
+}
+const endWith = (model) => (st, finish) => finish(st.text ? { text: st.text, model } : { error: errorCode(st.stderr), message: st.stderr.trim().slice(-400), text: st.text });
+
+function startClaude(file, { prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
   const env = { ...process.env };
-  for (const k of SESSION_ENV) delete env[k];
+  for (const k of Object.keys(env)) if (isSessionEnv(k)) delete env[k];
   const t = CLAUDE_TOOLS[tools];
   const wide = t && settings().readAnywhere === true;
   const access = !t ? [] : ['--allowedTools', wide ? READ_ANYWHERE + ',' + t[1] : t[1], ...sourceDirs(cwd).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk'];
-  const child = spawn('claude', [
+  return launch(file, [
     '-p', '--safe-mode', '--tools', t ? t[0] : '', ...access,
     '--strict-mcp-config', '--no-session-persistence',
     '--model', CLAUDE_MODEL, '--effort', CLAUDE_EFFORT, '--system-prompt', SYSTEM + (t && !wide ? NARROW : ''),
     '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
-  ], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
-  let text = '';
-  let stderr = '';
-  let settle;
-  const done = new Promise((r) => { settle = r; });
-  let over = false;
-  const finish = (o) => { if (!over) { over = true; settle(o); } };
-  child.on('error', (e) => finish({ error: e.code === 'ENOENT' ? 'no_cli' : 'upstream_error', message: e.message, text }));
-  child.stdin.on('error', () => {});
-  child.stdin.end(prompt);
-  child.stderr.on('data', (b) => { stderr = (stderr + b).slice(-4000); });
-  readline.createInterface({ input: child.stdout }).on('line', (line) => {
-    let o;
-    try { o = JSON.parse(line); } catch { return; }
-    if (o.type === 'stream_event' && o.event?.type === 'content_block_delta' && o.event.delta?.type === 'text_delta') {
-      text += o.event.delta.text;
-      if (!over) onDelta(o.event.delta.text);
-    } else if (o.type === 'assistant' && Array.isArray(o.message?.content)) {
-      for (const c of o.message.content) {
-        if (c?.type !== 'tool_use') continue;
-        text = '';
-        if (!over) onStatus(toolStatus(c.name, c.input));
+  ], {
+    cwd, env, input: prompt, label: 'claude -p',
+    onLine: (o, st, finish) => {
+      if (o.type === 'stream_event' && o.event?.type === 'content_block_delta' && o.event.delta?.type === 'text_delta') {
+        st.text += o.event.delta.text;
+        if (!st.over) onDelta(o.event.delta.text);
+      } else if (o.type === 'assistant' && Array.isArray(o.message?.content)) {
+        for (const c of o.message.content) {
+          if (c?.type !== 'tool_use') continue;
+          st.text = '';
+          if (!st.over) onStatus(toolStatus(c.name, c.input));
+        }
+      } else if (o.type === 'result') {
+        if (o.is_error || o.subtype !== 'success') finish({ error: errorCode(o.result ?? o.subtype), message: String(o.result ?? o.subtype ?? '').slice(0, 400), text: st.text });
+        else finish({ text: typeof o.result === 'string' && o.result ? o.result : st.text, model: CLAUDE_MODEL });
       }
-    } else if (o.type === 'result') {
-      if (o.is_error || o.subtype !== 'success') finish({ error: errorCode(o.result ?? o.subtype), message: String(o.result ?? o.subtype ?? '').slice(0, 400), text });
-      else finish({ text: typeof o.result === 'string' && o.result ? o.result : text, model: CLAUDE_MODEL });
-    }
+    },
+    onEnd: endWith(CLAUDE_MODEL),
   });
-  child.on('close', () => {
-    if (over) return;
-    if (stderr.trim()) console.error(new Date().toISOString(), 'claude -p：', stderr.trim().slice(-800));
-    finish(text ? { text, model: CLAUDE_MODEL } : { error: errorCode(stderr), message: stderr.trim().slice(-400), text });
+}
+
+// agy 没有细到「只能写 files/」的开关：用 --settings 给这一次的权限规则（不存盘）。
+// 工作目录（项目文件夹）里本来能读能写，deny 挡住 topic.json、data/ 这些；别处默认要问，无头模式下问不了就是拒绝；
+// sources 的文件夹用 allow 放行读。不用 always-proceed：那样别处的文件也能写
+function startAgy(file, { prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (isSessionEnv(k)) delete env[k];
+  const s = settings();
+  const kind = AGY_RULES[tools] ? tools : 'none';
+  const wide = kind !== 'none' && s.readAnywhere === true;
+  const deny = ['command(*)', 'mcp(*)', 'execute_url(*)'];
+  if (kind === 'learn') deny.push(...['topic.json', 'data', 'media', 'source'].map((f) => `write_file(${path.join(cwd, f)})`));
+  else deny.push('write_file(*)');
+  if (kind === 'none') deny.push('read_url(*)');
+  const allow = kind === 'none' ? [] : ['read_url(*)', ...(wide ? ['read_file(*)'] : sourceDirs(cwd).map((d) => `read_file(${d})`))];
+  const conf = { toolPermission: 'request-review', allowNonWorkspaceAccess: false, permissions: { allow, deny } };
+  const model = String(process.env.VIBE_LEARNING_MODEL || s.model || '').trim();
+  const effort = String(process.env.VIBE_LEARNING_EFFORT || s.effort || AGY_EFFORT).trim();
+  const system = SYSTEM + (kind !== 'none' && !wide ? NARROW + AGY_NARROW : '') + AGY_RULES[kind];
+  const seen = new Set();
+  return launch(file, [
+    '--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--print-timeout', '20m',
+    '--settings', JSON.stringify(conf), '--effort', effort, ...(model ? ['--model', model] : []),
+  ], {
+    cwd, env, label: 'agy',
+    // 没有系统提示词的参数，拼在最前面
+    input: JSON.stringify({ event: 'user', message: { content: system + '\n\n' + prompt } }) + '\n',
+    onLine: (o, st, finish) => {
+      if (o.event === 'step_update') {
+        const u = o.step_update ?? {};
+        if (u.step_type === 'agent_response' && u.text_delta) {
+          st.text += u.text_delta;
+          if (!st.over) onDelta(u.text_delta);
+        } else if (u.step_type === 'tool' && !seen.has(u.step_index)) {
+          seen.add(u.step_index);
+          st.text = '';
+          if (!st.over) onStatus(toolStatus(u.tool_name, u.tool_info?.parameters));
+        }
+      } else if (o.event === 'result') {
+        const r = o.result ?? {};
+        const text = typeof r.response === 'string' && r.response.trim() ? r.response : st.text;
+        const why = typeof r.error === 'string' ? r.error : JSON.stringify(r.error ?? r.status ?? '');
+        if (r.status === 'CANCELED') finish({ error: 'cancelled', text: st.text });
+        else if (r.status !== 'SUCCESS') finish({ error: errorCode(why + ' ' + st.stderr), message: why.slice(0, 400), text: st.text });
+        else if (text.trim()) finish({ text, model: model || 'agy' });
+        // 碰了不让碰的东西，这一轮就停了，什么也没说
+        else if (r.denied_actions?.length) finish({ error: 'denied', message: r.denied_actions.map((a) => a?.action).join(', '), text: '' });
+        else finish({ error: errorCode(st.stderr), message: st.stderr.trim().slice(-400), text: '' });
+      }
+    },
+    onEnd: endWith(model || 'agy'),
   });
-  return { done, kill: () => { if (!over) { finish({ error: 'cancelled', text }); child.kill('SIGTERM'); } } };
 }
 
 function toolStatus(name, input) {
   const i = input ?? {};
-  const base = (f) => String(f ?? '').split('/').filter(Boolean).pop() ?? '';
+  const base = (f) => String(f ?? '').split(/[/\\]/).filter(Boolean).pop() ?? '';
   const cut = (v) => { const t = String(v ?? ''); return t.length > 40 ? t.slice(0, 40) + '…' : t; };
-  if (name === 'Read') return '在读 ' + base(i.file_path);
-  if (name === 'Grep') return '在搜「' + cut(i.pattern) + '」';
-  if (name === 'Glob') return '在找文件 ' + cut(i.pattern);
-  if (name === 'WebSearch') return '在网上搜「' + cut(i.query) + '」';
-  if (name === 'WebFetch') { try { return '在看网页 ' + new URL(i.url).host; } catch { return '在看网页'; } }
-  if (name === 'Write' || name === 'Edit') return '在存 ' + base(i.file_path);
+  const file = i.file_path ?? i.Path ?? i.AbsolutePath ?? i.TargetFile ?? i.SearchPath ?? i.DirectoryPath;
+  const query = i.pattern ?? i.query ?? i.Query ?? i.Pattern;
+  const url = i.url ?? i.Url;
+  if (name === 'Read' || name === 'read_file' || name === 'view_file') return '在读 ' + base(file);
+  if (name === 'Grep' || name === 'grep_search') return '在搜「' + cut(query) + '」';
+  if (name === 'Glob' || name === 'find_by_name' || name === 'list_dir') return '在找文件 ' + cut(query ?? base(file));
+  if (name === 'WebSearch' || name === 'search_web') return '在网上搜「' + cut(query) + '」';
+  if (name === 'WebFetch' || name === 'read_url_content') { try { return '在看网页 ' + new URL(url).host; } catch { return '在看网页'; } }
+  if (['Write', 'Edit', 'write_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content'].includes(name)) return '在存 ' + base(file);
   return '在查资料';
 }
 
@@ -576,10 +733,13 @@ function flatten(turns) {
 
 function errorCode(msg) {
   const s = String(msg ?? '');
+  // agy 在无头模式下碰了要问才能做的事（比如读别处的文件），被自动拒绝，整轮结束
+  if (/auto-denied|cannot prompt for/i.test(s)) return 'denied';
+  if (/not recognized as a known model|unknown model|invalid model/i.test(s)) return 'bad_model';
   if (/not logged in|log ?in|\/login|auth|credential|api key|401/i.test(s)) return 'session_expired';
-  // 连不上 Anthropic：多半是网络或代理
+  // 连不上 AI 的服务器：多半是网络或代理
   if (/ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|Unable to connect|fetch failed|network|socket hang up|timed? ?out/i.test(s)) return 'network';
-  if (/rate.?limit|usage limit|limit reached|overloaded|429|529/i.test(s)) return 'rate_limited';
+  if (/rate.?limit|usage limit|limit reached|overloaded|RESOURCE_EXHAUSTED|quota|429|529/i.test(s)) return 'rate_limited';
   if (/prompt is too long|too long|context length/i.test(s)) return 'prompt_too_large';
   return 'upstream_error';
 }
