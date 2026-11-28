@@ -21,12 +21,15 @@
    - `agy` 提示词统一通过 `stdin` 传入，并用 `--settings` 权限规则限制只读当前项目目录与 `sources`、只写项目 `files/`、禁止执行命令。
    - `agy` 默认思考力度调整为 `medium`（避免 `high` 模式下前两分钟无输出看起来像卡住；在 `settings.json` 里可通过 `model`、`effort` 自行覆盖），并将每一步的耗时记录到数据目录下的 `agent.log`，方便排查慢响应。
    - 页面报错提示能准确区分当前使用的是 `agy` 还是 `claude`。
-2. **新增 Windows 完整支持与一键安装**
+2. **新增网页端切换模型与思考力度**
+   - `serve.mjs` 新增 `GET /api/settings` 与 `PUT /api/settings` 接口，自动拉取并缓存本机可用模型，按模型族合并纯模型名与各自支持的思考力度档位（切换后直接写入 `settings.json`，下一次提问即生效；`claude` 后端同样支持）。
+   - 首页输入框下方与学习页顶栏右侧均新增联动的「模型」与「思考力度」下拉框：右边只显示当前所选模型实际支持的思考力度档位，不支持思考力度的模型自动隐藏该下拉框。
+3. **新增 Windows 完整支持与一键安装**
    - 新增 Windows 安装脚本 [`install.ps1`](install.ps1)：自动检查 `agy` 或 `claude`、下载仓库到 Antigravity 插件目录、在缺少 Node 18+ 时自动下载独立版 Node（放在数据目录 `_node\` 下，不改动系统环境），全程无需管理员权限。
    - `setup.mjs` 支持 Windows 安装流程：通过 [`win/make-shortcut.mjs`](win/make-shortcut.mjs) 生成 `launch.vbs` 及桌面 / 开始菜单的「Vibe Learning」快捷方式（双击启动不弹黑框），通过 [`win/make-icon.mjs`](win/make-icon.mjs) 生成 `win/icon.ico` 和 `win/logo.png`。
    - 程序位于 Antigravity 插件目录时，自动写入 [`win/plugin.json`](win/plugin.json) 并在 `~\.gemini\config\config.json` 中登记为插件，重启 Antigravity 后即可直接用 `/vibe-learning` 或自然语言打开与提问。
    - `serve.mjs` 兼容 Windows 进程树终止、文件锁等待、通过 `rundll32` 打开浏览器以及识别 `.cmd` 可执行文件；`check.mjs`、`e2e.mjs` 自动识别 Windows 下的 Chrome / Edge 并固定浅色主题。
-3. **本机自定义数据目录支持**
+4. **本机自定义数据目录支持**
    - 支持通过环境变量 `VIBE_LEARNING_HOME` 将学习记录迁到任意目录（例如项目内的 `vibe-LearningData/`，已在 `.gitignore` 中忽略，不会随代码提交）。
 
 ## 能做什么

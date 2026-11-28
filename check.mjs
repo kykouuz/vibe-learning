@@ -93,6 +93,7 @@ const KINDS = ['draw', 'steps', 'tree', 'web', 'flow', 'compare', 'cause', 'anal
 
 const probe = `<script>
 window.__VL_DATA = ${JSON.stringify(DATA).replace(/</g, '\\u003c')};
+window.__VL_SETTINGS = { agent: 'agy', model: '', effort: 'medium', defaultEffort: 'medium', models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon', efforts: ['low', 'medium', 'high', 'xhigh'], variants: { low: 'gemini-4-neon-low', medium: 'gemini-4-neon-medium', high: 'gemini-4-neon-high', xhigh: 'gemini-4-neon-xhigh' } }, { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: ['low', 'medium', 'high'], variants: { low: 'claude-opus-5-5-low', medium: 'claude-opus-5-5-medium', high: 'claude-opus-5-5-high' } }, { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)', efforts: [] }], efforts: ['low', 'medium', 'high', 'xhigh'] };
 window.__VL_ERRORS = [];
 window.__VL_COURSE = ${JSON.stringify(!!readJson(path.join(dir, 'topic.json'))?.course)};
 window.__VL_PARTS = ${JSON.stringify([...new Set(qas.filter((q) => q.lesson && typeof q.lesson === 'object').sort((x, y) => String(x.at).localeCompare(String(y.at))).map((q) => q.lesson.part))])};
@@ -672,6 +673,24 @@ const runner = `<script>
       if (document.querySelector('#rail .card[data-t="zz-t1"], #stream .toc .toc-i[data-go="zz-t1"], #main .cm[data-t="zz-t1"]')) out.push({ where: '删除备注', kind: '点两下「删除」，卡片、目录里的那一页或原文的划线还在', detail: '' });
       if (!document.querySelector('#main .qa[data-qa="zz-check"]')) out.push({ where: '删除备注', kind: '删了备注，原来的回答也不见了', detail: '' });
       checkStream('删除备注以后');
+      // 模型与思考力度联动：左边选模型，右边只列出该模型支持的档位，不支持思考力度的模型自动隐藏右边
+      const ctl = document.getElementById('ai-ctl');
+      const mSel = document.getElementById('cfg-model');
+      const eSel = document.getElementById('cfg-effort');
+      if (!ctl || ctl.hidden || !mSel || !eSel) out.push({ where: '模型设置', kind: '顶栏里的模型或思考力度下拉没显示', detail: '' });
+      else {
+        mSel.value = 'gemini-4-neon';
+        mSel.dispatchEvent(new Event('change'));
+        eSel.value = 'xhigh';
+        eSel.dispatchEvent(new Event('change'));
+        if (window.__VL_SETTINGS.model !== 'gemini-4-neon-xhigh' || window.__VL_SETTINGS.effort !== 'xhigh') out.push({ where: '模型设置', kind: '切换模型与思考力度没拼出对应的变体 id', detail: JSON.stringify(window.__VL_SETTINGS) });
+        mSel.value = 'claude-opus-5-5';
+        mSel.dispatchEvent(new Event('change'));
+        if ([...eSel.options].map((o) => o.value).join(',') !== 'low,medium,high' || window.__VL_SETTINGS.model !== 'claude-opus-5-5-medium') out.push({ where: '模型设置', kind: '切到不支持 xhigh 的模型时，思考力度没跟着收窄并回落', detail: JSON.stringify(window.__VL_SETTINGS) });
+        mSel.value = 'gemini-pro-orchestrator-neon';
+        mSel.dispatchEvent(new Event('change'));
+        if (!eSel.hidden || window.__VL_SETTINGS.model !== 'gemini-pro-orchestrator-neon') out.push({ where: '模型设置', kind: '切到无思考力度的模型时，右边下拉没隐藏', detail: JSON.stringify(window.__VL_SETTINGS) });
+      }
     },
   ];
   let i = 0;

@@ -117,7 +117,10 @@ function serve() {
     console.error(e.code === 'EADDRINUSE' ? `端口 ${PORT} 被占用了` : e);
     process.exit(1);
   });
-  server.listen(PORT, HOST, () => console.log(`${new Date().toISOString()} Vibe Learning 已启动：${BASE}/（数据目录 ${ROOT}）`));
+  server.listen(PORT, HOST, () => {
+    console.log(`${new Date().toISOString()} Vibe Learning 已启动：${BASE}/（数据目录 ${ROOT}）`);
+    if (agentName() === 'agy') listAgyModels().catch(() => {});
+  });
 }
 
 async function handle(req, res) {
@@ -144,6 +147,8 @@ async function handle(req, res) {
   }
   if (parts[0] === 'api') {
     if (req.method === 'GET' && parts[1] === 'home') return json(res, 200, homeData());
+    if (req.method === 'GET' && parts[1] === 'settings') return getSettings(res);
+    if (req.method === 'PUT' && parts[1] === 'settings') return putSettings(req, res);
     if (req.method === 'POST' && parts[1] === 'new') return newTopic(req, res);
     if (req.method === 'DELETE' && parts[1] === 'project') return deleteTopic(res, url.searchParams.get('slug'));
     return json(res, 404, { error: 'not_found' });
@@ -507,6 +512,104 @@ const AGY_RULES = {
   research: '\n\n你不能运行命令，也不要写任何文件。',
   none: '\n\n这次不用任何工具，直接回答。',
 };
+const EFFORTS = ['low', 'medium', 'high', 'xhigh'];
+const EFFORT_ID_RE = /-(xhigh|high|medium|low)$/i;
+const EFFORT_NAME_RE = /\s*\((xhigh|high|medium|low)\)\s*$/i;
+const CLAUDE_MODELS = [
+  { id: 'opus', name: 'Claude Opus', efforts: EFFORTS },
+  { id: 'sonnet', name: 'Claude Sonnet', efforts: EFFORTS },
+  { id: 'haiku', name: 'Claude Haiku', efforts: EFFORTS },
+];
+const MODEL_CACHE = { agy: { at: 0, list: [], pending: null } };
+
+// 把 agy models 输出的变体（如 gemini-4-neon-high / medium / low）按基础模型合并成一组，
+// 每组只保留纯模型名、该模型实际支持的思考力度，以及各档位对应的真实模型 id
+function groupAgyModels(rawList) {
+  const groups = new Map();
+  const out = [];
+  for (const item of rawList) {
+    const em = EFFORT_ID_RE.exec(item.id);
+    if (em) {
+      const effort = em[1].toLowerCase();
+      const baseId = item.id.slice(0, em.index);
+      const baseName = item.name.replace(EFFORT_NAME_RE, '').trim() || baseId;
+      let g = groups.get(baseId);
+      if (!g) {
+        g = { id: baseId, name: baseName, efforts: [], variants: {} };
+        groups.set(baseId, g);
+        out.push(g);
+      }
+      g.variants[effort] = item.id;
+      if (!g.efforts.includes(effort)) g.efforts.push(effort);
+    } else {
+      out.push({ id: item.id, name: item.name, efforts: [] });
+    }
+  }
+  for (const g of out) {
+    if (g.efforts.length > 1) g.efforts.sort((a, b) => EFFORTS.indexOf(a) - EFFORTS.indexOf(b));
+  }
+  return out;
+}
+
+function listAgyModels() {
+  const now = Date.now();
+  if (MODEL_CACHE.agy.list.length && now - MODEL_CACHE.agy.at < 10 * 60 * 1000) {
+    return Promise.resolve(MODEL_CACHE.agy.list);
+  }
+  if (MODEL_CACHE.agy.pending) return MODEL_CACHE.agy.pending;
+  const file = resolveCli('agy');
+  if (!file) return Promise.resolve([]);
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (isSessionEnv(k)) delete env[k];
+  const p = new Promise((resolve) => {
+    let out = '';
+    const child = spawnCli(file, ['models'], { env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const timer = setTimeout(() => { killTree(child.pid); resolve(MODEL_CACHE.agy.list); }, 30000);
+    child.stdout.on('data', (b) => { out += b; });
+    child.on('error', () => { clearTimeout(timer); resolve(MODEL_CACHE.agy.list); });
+    child.on('close', () => {
+      clearTimeout(timer);
+      const raw = out.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.includes('\t')).map((l) => {
+        const [id, ...rest] = l.split('\t');
+        return { id: id.trim(), name: rest.join(' ').trim() || id.trim() };
+      }).filter((m) => m.id);
+      const list = groupAgyModels(raw);
+      if (list.length) MODEL_CACHE.agy = { at: Date.now(), list, pending: null };
+      resolve(list.length ? list : MODEL_CACHE.agy.list);
+    });
+  }).finally(() => { MODEL_CACHE.agy.pending = null; });
+  MODEL_CACHE.agy.pending = p;
+  return p;
+}
+
+async function getSettings(res, cachedOnly = false) {
+  const agent = agentName();
+  const s = settings();
+  const defaultEffort = agent === 'agy' ? AGY_EFFORT : CLAUDE_EFFORT;
+  const models = agent === 'agy' ? (cachedOnly ? MODEL_CACHE.agy.list : await listAgyModels()) : CLAUDE_MODELS;
+  const model = String(process.env.VIBE_LEARNING_MODEL || s.model || '').trim();
+  const effort = String(process.env.VIBE_LEARNING_EFFORT || s.effort || defaultEffort).trim();
+  return json(res, 200, { agent, model, effort, defaultEffort, models, efforts: EFFORTS });
+}
+
+async function putSettings(req, res) {
+  const body = await readBody(req, res);
+  if (body === undefined) return;
+  const next = { ...settings() };
+  if ('model' in body) {
+    const m = String(body.model ?? '').trim();
+    if (m.length > 120) return json(res, 400, { error: 'model' });
+    if (m) next.model = m; else delete next.model;
+  }
+  if ('effort' in body) {
+    const e = String(body.effort ?? '').trim().toLowerCase();
+    if (e && !EFFORTS.includes(e)) return json(res, 400, { error: 'effort' });
+    if (e) next.effort = e; else delete next.effort;
+  }
+  writeJson(path.join(ROOT, 'settings.json'), next);
+  return getSettings(res, true);
+}
+
 // 数据目录下的 settings.json：{ "readAnywhere": true } 让页面上的 AI 能读整台电脑的文件；
 // agent（agy 或 claude）、model、effort 可以指定用哪个 AI、哪个模型、多大思考力度
 function settings() {
@@ -625,13 +728,16 @@ const endWith = (model) => (st, finish) => finish(st.text ? { text: st.text, mod
 function startClaude(file, { prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (isSessionEnv(k)) delete env[k];
+  const s = settings();
+  const model = String(process.env.VIBE_LEARNING_MODEL || s.model || CLAUDE_MODEL).trim();
+  const effort = String(process.env.VIBE_LEARNING_EFFORT || s.effort || CLAUDE_EFFORT).trim();
   const t = CLAUDE_TOOLS[tools];
-  const wide = t && settings().readAnywhere === true;
+  const wide = t && s.readAnywhere === true;
   const access = !t ? [] : ['--allowedTools', wide ? READ_ANYWHERE + ',' + t[1] : t[1], ...sourceDirs(cwd).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk'];
   return launch(file, [
     '-p', '--safe-mode', '--tools', t ? t[0] : '', ...access,
     '--strict-mcp-config', '--no-session-persistence',
-    '--model', CLAUDE_MODEL, '--effort', CLAUDE_EFFORT, '--system-prompt', SYSTEM + (t && !wide ? NARROW : ''),
+    '--model', model, '--effort', effort, '--system-prompt', SYSTEM + (t && !wide ? NARROW : ''),
     '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
   ], {
     cwd, env, input: prompt, label: 'claude -p',
@@ -647,10 +753,10 @@ function startClaude(file, { prompt, cwd, tools, onDelta = () => {}, onStatus = 
         }
       } else if (o.type === 'result') {
         if (o.is_error || o.subtype !== 'success') finish({ error: errorCode(o.result ?? o.subtype), message: String(o.result ?? o.subtype ?? '').slice(0, 400), text: st.text });
-        else finish({ text: typeof o.result === 'string' && o.result ? o.result : st.text, model: CLAUDE_MODEL });
+        else finish({ text: typeof o.result === 'string' && o.result ? o.result : st.text, model });
       }
     },
-    onEnd: endWith(CLAUDE_MODEL),
+    onEnd: endWith(model),
   });
 }
 
