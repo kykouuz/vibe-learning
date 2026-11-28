@@ -71,7 +71,7 @@ irm https://raw.githubusercontent.com/Tasihi89/vibe-learning/main/install.ps1 | 
 
 ## 要知道的
 
-- **花的是你 Claude Code 或 Antigravity 的额度**。Claude Code 每个回答都用 Opus 认真想；Antigravity 用它默认的模型、思考力度 high。一个回答一般要一两分钟（Antigravity 带图的回答实测两三分钟），比平时聊天花得多。Windows 上装了 agy 就用它，Mac 上用 Claude Code；想换，在 `~/.vibe-learning/settings.json` 里写 `"agent": "claude"` 或 `"agent": "agy"`。
+- **花的是你 Claude Code 或 Antigravity 的额度**。Claude Code 每个回答都用 Opus 认真想；Antigravity 用它默认的模型、思考力度 medium。一个回答一般要一两分钟，比平时聊天花得多。Windows 上装了 agy 就用它，Mac 上用 Claude Code；想换，在 `~/.vibe-learning/settings.json` 里写 `"agent": "claude"` 或 `"agent": "agy"`。
 - **学习记录**存在 `~/.vibe-learning/`，只在你的电脑上。
 - **AI 能碰什么**：能上网查资料；只读得到每个学习项目自己的文件夹；只能往项目的 `files/` 里存东西；不能运行命令。想让它讲你电脑上的代码、软件，在 Claude Code 或 Antigravity 里说「让 Vibe Learning 能读我电脑上的文件」（会先跟你说清楚风险）。
 - 支持 Mac 和 Windows，页面和回答都是中文。

@@ -5,8 +5,9 @@
 | 文件 | 谁写 | 内容 |
 |---|---|---|
 | `profile.json` | 学习者（可选） | `{"learner": "学习者是谁、喜欢怎么学"}`，新开的项目都带上这段；没有就用默认的 |
-| `settings.json` | 学习者（可选） | `{"readAnywhere": true}`：页面上的 AI 能读这台电脑上所有的文件。不写的话，只读得到项目自己的文件夹和 `sources` 里写的路径。`"agent": "agy"` 或 `"claude"`：用哪个命令行 AI（不写就看装了哪个，Windows 先用 agy，别处先用 claude）；`"model"`、`"effort"`：agy 用的模型和思考力度（`agy models` 列出能用的模型；不写就是 agy 自己的默认模型、high）。环境变量 `VIBE_LEARNING_AGENT`、`VIBE_LEARNING_MODEL`、`VIBE_LEARNING_EFFORT` 优先 |
+| `settings.json` | 学习者（可选） | `{"readAnywhere": true}`：页面上的 AI 能读这台电脑上所有的文件。不写的话，只读得到项目自己的文件夹和 `sources` 里写的路径。`"agent": "agy"` 或 `"claude"`：用哪个命令行 AI（不写就看装了哪个，Windows 先用 agy，别处先用 claude）；`"model"`、`"effort"`：agy 用的模型和思考力度（`agy models` 列出能用的模型；不写就是 agy 自己的默认模型、medium）。环境变量 `VIBE_LEARNING_AGENT`、`VIBE_LEARNING_MODEL`、`VIBE_LEARNING_EFFORT` 优先 |
 | `server.log` | 服务 | 日志 |
+| `agent.log` | 服务 | 用 agy 时每一步什么时候开始、什么时候完（不记回答的字），回答慢、卡住时看它 |
 | `<slug>/topic.json` | 首页开项目时服务写，后台开题再补全 | 项目名、学习者、资料在哪、底稿、起步问题 |
 | `<slug>/data/qa/<id>.json` | 页面写 | 一次问答 |
 | `<slug>/files/` | 页面上的 AI 写 | 学习者让它存下的资料（Markdown） |

@@ -489,8 +489,9 @@ const SYSTEM = '你在学习者自己电脑上的学习页面里当导师。回�
 // Claude 只有一档：Opus，思考力度 high。xhigh 一个回答常要一到四分钟；medium 和 low 快不了多少，还常把 JSON 写坏，页面就丢字丢图
 const CLAUDE_MODEL = 'opus';
 const CLAUDE_EFFORT = 'high';
-// agy：模型默认用它自己设好的那个（agy models 列出能用的），思考力度 high；settings.json 的 model、effort 或环境变量可以换
-const AGY_EFFORT = 'high';
+// agy：模型默认用它自己设好的那个（agy models 列出能用的），思考力度 medium；settings.json 的 model、effort 或环境变量可以换。
+// 实测：high 一个带图的回答要先闷头想两分多钟才出第一个字，学习者以为卡住了；medium 一分半左右答完，图照样画得对
+const AGY_EFFORT = 'medium';
 // 每种是 [能用的工具, 不用问就允许的]；没列进第二项的，--permission-mode dontAsk 下一律拒绝。
 // 工作目录和 --add-dir 的目录里本来就能读、能搜，不用列；写文件归 Edit(…) 管（也管 Write）
 const CLAUDE_TOOLS = {
@@ -672,6 +673,10 @@ function startAgy(file, { prompt, cwd, tools, onDelta = () => {}, onStatus = () 
   const effort = String(process.env.VIBE_LEARNING_EFFORT || s.effort || AGY_EFFORT).trim();
   const system = SYSTEM + (kind !== 'none' && !wide ? NARROW + AGY_NARROW : '') + AGY_RULES[kind];
   const seen = new Set();
+  // 每一步什么时候开始、什么时候完，记进数据目录的 agent.log（不记回答的字），回答慢、卡住时看它
+  const trace = (what) => fs.appendFile(path.join(ROOT, 'agent.log'), `${new Date().toISOString()} ${path.basename(cwd)} ${what}\n`, () => {});
+  const traced = new Set();
+  trace(`开始 ${kind} 提示词 ${prompt.length} 字`);
   return launch(file, [
     '--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--print-timeout', '20m',
     '--settings', JSON.stringify(conf), '--effort', effort, ...(model ? ['--model', model] : []),
@@ -682,6 +687,8 @@ function startAgy(file, { prompt, cwd, tools, onDelta = () => {}, onStatus = () 
     onLine: (o, st, finish) => {
       if (o.event === 'step_update') {
         const u = o.step_update ?? {};
+        const key = `${u.step_index} ${u.step_type} ${u.state}`;
+        if (!traced.has(key)) { traced.add(key); trace(`第 ${u.step_index} 步 ${u.step_type}${u.tool_name ? ' ' + u.tool_name : ''} ${u.state}${u.duration_seconds ? ' ' + Math.round(u.duration_seconds) + ' 秒' : ''}`); }
         if (u.step_type === 'agent_response' && u.text_delta) {
           st.text += u.text_delta;
           if (!st.over) onDelta(u.text_delta);
@@ -692,6 +699,7 @@ function startAgy(file, { prompt, cwd, tools, onDelta = () => {}, onStatus = () 
         }
       } else if (o.event === 'result') {
         const r = o.result ?? {};
+        trace(`结束 ${r.status} ${Math.round(r.duration_seconds ?? 0)} 秒${r.denied_actions?.length ? ' 被拒绝 ' + r.denied_actions.map((a) => a?.action).join(',') : ''}`);
         const text = typeof r.response === 'string' && r.response.trim() ? r.response : st.text;
         const why = typeof r.error === 'string' ? r.error : JSON.stringify(r.error ?? r.status ?? '');
         if (r.status === 'CANCELED') finish({ error: 'cancelled', text: st.text });
