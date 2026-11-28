@@ -5,17 +5,17 @@ description: 打开 Vibe Learning：一个在本机网页里学东西的小程�
 
 # Vibe Learning
 
-这个 skill 所在的文件夹（上面写的 Base directory，一般是 `~/.claude/skills/vibe-learning`）就是整个程序。学是在浏览器的网页里学，Claude Code 只负责打开、更新、修问题。跟用户说话用中文、用大白话，不讲技术细节，除非他问。
+这个 SKILL.md 所在的文件夹就是整个程序：Mac 上一般是 `~/.claude/skills/vibe-learning`；Windows 上一般是 `~\.gemini\config\plugins\vibe-learning\skills\vibe-learning`（Antigravity 插件）。学是在浏览器的网页里学，你（Antigravity 或 Claude Code）只负责打开、更新、修问题。跟用户说话用中文、用大白话，不讲技术细节，除非他问。
 
-下面的命令里，`$VL` 指这个文件夹。
+下面的命令里，`$VL` 指这个文件夹，`$NODE` 指 Node：有 `node` 命令就用它，没有就用 `~/.vibe-learning/_node/bin/node`（Windows 上是 `~\.vibe-learning\_node\node.exe`）。Windows 上命令在 PowerShell 里运行；`curl` 写成 `curl.exe`，免得被当成 PowerShell 自己的命令。
 
 ## 打开
 
 ```
-open -a "Vibe Learning"
+"$NODE" "$VL/serve.mjs"
 ```
 
-它会在后台开好本机服务（`http://127.0.0.1:4178`），再在浏览器里打开首页。找不到这个应用，运行 `node "$VL/setup.mjs"` 重新做图标、打开首页（没有 `node` 命令，就用 `~/.vibe-learning/_node/bin/node`）。
+它会在后台开好本机服务（`http://127.0.0.1:4178`），再在浏览器里打开首页。Mac 上也可以 `open -a "Vibe Learning"`。桌面图标坏了，运行 `"$NODE" "$VL/setup.mjs"` 重新做图标、打开首页。
 
 打开以后，用一两句话告诉他首页在浏览器里开好了。他是第一次用、或者问怎么用，照下面「怎么用」讲给他。
 
@@ -27,19 +27,34 @@ open -a "Vibe Learning"
 curl -s --noproxy '*' -X POST -H 'Content-Type: application/json' -H 'Origin: http://127.0.0.1:4178' -d '{"q":"<他的原话>"}' http://127.0.0.1:4178/api/new
 ```
 
-拿到 `slug` 后运行 `open "http://127.0.0.1:4178/<slug>/?ask=<他的原话，URL 编码>"`，页面会自己开始回答这句话。告诉他回答在浏览器里。
+拿到 `slug` 后在浏览器里打开 `http://127.0.0.1:4178/<slug>/?ask=<他的原话，URL 编码>`（Mac：`open "<地址>"`；Windows：`Start-Process "<地址>"`），页面会自己开始回答这句话。告诉他回答在浏览器里。
+
+Windows 的 PowerShell 里，JSON 写进一个变量再传，引号不容易出错：
+
+```
+$body = @{ q = '<他的原话>' } | ConvertTo-Json -Compress
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4178/api/new -ContentType 'application/json; charset=utf-8' -Headers @{ Origin = 'http://127.0.0.1:4178' } -Body ([Text.Encoding]::UTF8.GetBytes($body))
+```
 
 ## 怎么用（讲给他听）
 
 - 在首页写一句想学的东西，按回车。AI 一边讲一边画图；有先后的事，图会分几页，点「下一步」往下翻。
-- 哪一段没看懂，用鼠标选中它，点「问 Claude」，问答会挂在旁边；还能在旁边接着追问，或者点开成一整页。
+- 哪一段没看懂，用鼠标选中它，点「问 AI」，问答会挂在旁边；还能在旁边接着追问，或者点开成一整页。
 - 想看看自己懂没懂：鼠标移到回答上，点右上角的复述图标，用自己的话讲一遍，AI 会把他讲的画出来、帮他改对。改好的图能收进首页的「思维模型」。
-- 用的是他自己 Claude Code 的额度，每个回答用 Opus，比平时聊天花得多。学习记录只存在这台电脑的 `~/.vibe-learning/` 里。
+- 用的是他自己 Antigravity 或 Claude Code 的额度（Windows 上装了 Antigravity 的命令行 agy 就用它，别处用 Claude Code），每个回答都认真想、画图，比平时聊天花得多。学习记录只存在这台电脑的 `~/.vibe-learning/` 里。
 
 ## 更新
 
+Mac：
+
 ```
 bash "$VL/install.sh"
+```
+
+Windows（PowerShell）：
+
+```
+irm https://raw.githubusercontent.com/Tasihi89/vibe-learning/main/install.ps1 | iex
 ```
 
 会下载最新版、重新做图标、重启服务，学习记录不动。跑完把最后那段「装好了」的话照着告诉他。
@@ -50,16 +65,19 @@ bash "$VL/install.sh"
 
 ## 出问题
 
-- **点图标没反应、首页打不开**：运行 `node "$VL/serve.mjs"` 看它说什么；日志在 `~/.vibe-learning/server.log`。端口被占了，告诉他是哪个程序占的。
-- **页面上说「找不到 claude 命令」**：Claude Code 换了位置或者重装过，运行 `node "$VL/setup.mjs"` 重新做图标。
-- **页面上说「没有登录」**：让他在终端运行 `claude`，照提示登录。
-- **页面上说「连不上 Claude」**：先看终端里的 Claude Code 能不能用。他上网要开代理的话，让他打开代理；代理写在 `~/.zshrc` 里的，图标每次打开会自己读到，改过代理要重新点一下图标（服务已经开着的，先运行 `node "$VL/serve.mjs" stop`）。
+- **点图标没反应、首页打不开**：运行 `"$NODE" "$VL/serve.mjs"` 看它说什么；日志在 `~/.vibe-learning/server.log`，Windows 上点图标的输出还在 `~/.vibe-learning/launch.log`。端口被占了，告诉他是哪个程序占的（Mac：`lsof -i :4178`；Windows：`Get-NetTCPConnection -LocalPort 4178` 看 `OwningProcess`，再 `Get-Process -Id <它>`）。
+- **页面上说「找不到 agy / claude 命令」**：命令行 AI 换了位置或者重装过，运行 `"$NODE" "$VL/setup.mjs"` 重新做图标。agy 一般在 `%LOCALAPPDATA%\agy\bin\agy.exe`。
+- **页面上说「没有登录」**：让他在终端运行 `agy`（或 `claude`），照提示登录。
+- **页面上说「被挡住了」**：用 agy 时，AI 去读项目以外的文件，这一次回答就停了。换个问法再问；要它读别处的文件，照上面「让它能读电脑上的文件」做。
+- **页面上说「模型用不了」**：`~/.vibe-learning/settings.json` 里的 `model` 写错了。`agy models` 列出能用的，改掉或删掉这一项。
+- **想换用哪个 AI**：在 `~/.vibe-learning/settings.json` 里写 `"agent": "agy"` 或 `"agent": "claude"`，下一次提问起生效。
+- **页面上说「连不上 Claude / Antigravity」**：先看终端里的 agy 或 claude 能不能用。他上网要开代理的话，让他打开代理。Mac 上代理写在 `~/.zshrc` 里的，图标每次打开会自己读到；改过代理（Windows 上改了代理的环境变量也一样），先运行 `"$NODE" "$VL/serve.mjs" stop`，再重新点一下图标。
 - **用量到上限**：等额度恢复再问。
 
 ## 卸载
 
-先 `node "$VL/serve.mjs" stop`，再删掉「应用程序」里的 `Vibe Learning.app`、桌面上的「Vibe Learning」快捷方式和 `$VL` 这个文件夹。学习记录在 `~/.vibe-learning/`，要不要删问他。
+先 `"$NODE" "$VL/serve.mjs" stop`，再删掉：Mac 上是「应用程序」里的 `Vibe Learning.app`、桌面上的「Vibe Learning」快捷方式和 `$VL` 这个文件夹；Windows 上是桌面和开始菜单里的「Vibe Learning」快捷方式、`~\.vibe-learning\launch.vbs`、整个 `~\.gemini\config\plugins\vibe-learning` 文件夹，再把 `~\.gemini\config\config.json` 里 `plugins` 下的 `vibe-learning` 那一项删掉。删之前把要删的东西列给他看。学习记录在 `~/.vibe-learning/`，要不要删问他。
 
 ## 改它
 
-想改页面、回答的样子，或者换成别的 AI，在 `$VL` 里开一个 Claude Code 会话，先读 `AGENTS.md`。
+想改页面、回答的样子，或者换成别的 AI，在 `$VL` 里开一个 Antigravity 或 Claude Code 会话，先读 `AGENTS.md`。

@@ -1,0 +1,17 @@
+{
+  "name": "vibe-learning",
+  "displayName": "Vibe Learning",
+  "version": "1.0.0",
+  "description": "在本机网页里学东西：问一句，AI 边讲边画一张图讲给你听；哪段没懂，选中接着问；用自己的话复述一遍，AI 帮你改对。",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "打开 Vibe Learning",
+    "我想学 TCP 三次握手为什么是三次",
+    "让 Vibe Learning 能读我电脑上的文件"
+  ],
+  "author": {
+    "name": "Vibe Learning"
+  },
+  "license": "MIT",
+  "keywords": ["learning", "visualization", "tutor"]
+}

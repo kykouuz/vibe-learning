@@ -74,17 +74,21 @@ Vibe Learning 的页面和回答为什么是现在这样。多数是在真实使
 
 ## 页面里的 AI
 
-页面把问题发给服务，服务调本机的 `claude -p`，用学习者自己 Claude Code 的登录和额度。不读 CLAUDE.md、技能和 MCP（`--safe-mode --strict-mcp-config`），在项目目录里运行。
+页面把问题发给服务，服务调本机的命令行 AI，用学习者自己的登录和额度，在项目目录里运行。有两种，`serve.mjs` 的 `startAgent()` 按环境变量 `VIBE_LEARNING_AGENT`、`settings.json` 的 `agent`、本机装了哪个来选（Windows 先用 agy，别处先用 claude）：
+
+- **Claude Code**（`claude -p`）：不读 CLAUDE.md、技能和 MCP（`--safe-mode --strict-mcp-config`）。
+- **Antigravity**（`agy`）：提示词从 stdin 进（`--input-format stream-json`），因为 Windows 的命令行放不下一两万字；它没有系统提示词的参数，拼在最前面。
 
 - **能做的**：上网查；读这个项目的文件夹和 `topic.json` 里 `sources` 写的路径；往这个项目的 `files/` 里写。
 - **不能做的**：运行命令；写 `files/` 以外的地方；默认读不到电脑上别的文件。
+- **agy 怎么做到上面这些**：它没有「只能写 files/」这样的开关，靠 `--settings` 给这一次的权限规则（不存盘）。项目文件夹是它的工作目录，本来能读能写；`deny` 挡住运行命令、MCP、操作网页，和往 `topic.json`、`data/`、`media/`、`source/` 写；别处的文件默认「要问」，无头模式下问不了就是拒绝；`sources` 的文件夹用 `allow` 的 `read_file(…)` 放行读，`readAnywhere` 就是 `read_file(*)`。不用 `toolPermission: "always-proceed"`：实测那样它连别处的文件都能写。还有两处和 Claude 不一样：往项目文件夹根上新建文件挡不住（`deny` 比 `allow` 优先，没法「挡住整个文件夹、只放行 files/」），靠提示词交代；它碰了被拒绝的操作，不是报个错接着答，而是这一轮直接结束、什么也没说，服务认成 `denied`，页面说一句大白话，提示词里也先说清楚别去读别处的文件。
 - **为什么默认只读项目文件夹**：它会上网读网页，网页里可能藏着骗 AI 的指令。只读得到项目文件夹，就算被骗也拿不到别的文件。想让它讲自己电脑上的代码、软件，在数据目录的 `settings.json` 里写 `{"readAnywhere": true}`，整台电脑都读得到。
 
 回答是流式显示的：文字边写边出，图随着内容到达一步步画出来（模板里的 `repair` 把还没写完的 JSON 补全了先画）。它查资料时，页面上显示「在读 xxx」「在网上搜 xxx」。
 
 它没有记忆。每次提问，页面把这些一起发过去：学习者是谁、项目、资料在哪、底稿、回答格式、这一页是怎么一路长出来的、这一页最近 5 个问答、是不是在备注卡片里问的，和问题本身。
 
-只有一档：Opus，思考力度 high。实测：xhigh 一个问题要三四分钟；high 一般 25 到 40 秒答完，要上网查资料时一分多钟；medium 只快几秒，却常把 JSON 写坏（第一段写成普通文字，或者 SVG 里的引号没转义），页面就丢字、丢图；low 也写坏。
+Claude 只有一档：Opus，思考力度 high。agy 默认用它自己设好的模型、思考力度 high，`settings.json` 的 `model`、`effort` 能换；实测一个带画图的回答两三分钟。实测：xhigh 一个问题要三四分钟；high 一般 25 到 40 秒答完，要上网查资料时一分多钟；medium 只快几秒，却常把 JSON 写坏（第一段写成普通文字，或者 SVG 里的引号没转义），页面就丢字、丢图；low 也写坏。
 
 页面用的开源库（marked、DOMPurify、KaTeX）放在 `vendor/`，从本机服务取，不从 CDN 取：网络连不上 CDN 时页面照样能用。
 

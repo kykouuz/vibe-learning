@@ -11,12 +11,12 @@
 一个在自己电脑上运行的学习小产品。学习者在首页写一句想学的，AI 回答，每个回答配一张 AI 自己画的图（SVG），帮他在脑子里搭起模型；讲的是有先后的事，这张图分几页亮出来，边讲边画：每页出一个变化，讲它的话就画在图里、挨着它（`answer-spec.md`「一步步翻」）。回答里哪段没懂，选中它接着问，问答挂在旁边的备注里，备注还能展开成整页；左边的目录、顶上的地图记着一路是怎么问下来的。想检查自己懂没懂，点白框右上角的图标开一页复述，用自己的话讲，AI 把他讲的模型画出来、和正确的对比、改正；改好的图可以收进首页的「思维模型」。
 
 ```
-浏览器里的页面  ⇄  serve.mjs（本机服务，127.0.0.1:4178）  ⇄  claude -p（学习者自己的 Claude Code 登录和额度）
+浏览器里的页面  ⇄  serve.mjs（本机服务，127.0.0.1:4178）  ⇄  agy 或 claude -p（学习者自己的 Antigravity / Claude Code 登录和额度）
                          │
                   ~/.vibe-learning/<项目>/：topic.json、data/qa/<id>.json、files/
 ```
 
-- **装**：`install.sh` 把这个文件夹放到 `~/.claude/skills/vibe-learning/`（它本身就是一个 Claude Code skill，`SKILL.md` 在根目录），没有合适的 Node 就下载一份放进 `~/.vibe-learning/_node/`，再运行 `setup.mjs`：做 Mac 图标、桌面放快捷方式、打开首页。再运行一次 `install.sh` 就是更新。
+- **装**：`install.sh` 把这个文件夹放到 `~/.claude/skills/vibe-learning/`（它本身就是一个 Claude Code skill，`SKILL.md` 在根目录），没有合适的 Node 就下载一份放进 `~/.vibe-learning/_node/`，再运行 `setup.mjs`：做 Mac 图标、桌面放快捷方式、打开首页。再运行一次 `install.sh` 就是更新。Windows 上是 `install.ps1`：程序放到 `~\.gemini\config\plugins\vibe-learning\skills\vibe-learning\`，`setup.mjs` 发现自己在 Antigravity 插件文件夹里，就写好 `plugin.json`、图标，在 `~\.gemini\config\config.json` 里登记；桌面和开始菜单的快捷方式运行数据目录里的 `launch.vbs`，不弹黑框。
 - **打开**：点「Vibe Learning」图标，或者 `node serve.mjs`，两者一样：服务没开就在后台开起来，再在浏览器里打开首页 `http://127.0.0.1:4178/`。服务一直开到关机。在 Claude Code 里打 `/vibe-learning` 也行（照 `SKILL.md` 打开图标）。
 - **开新项目**：首页写一句话 → `POST /api/new` 建好 `<项目>/topic.json`（带 `preparing`）→ 页面跳到 `/<项目>/?ask=<原话>`，自己开始回答这句话。同时服务在后台（`prepareTopic`）照 `topic-spec.md` 让 AI 起标题、写底稿、找资料、想几个接着问的问题，写回 `topic.json`；页面发现它变了，不刷新就换上新标题。
 - **提问**：`template.html` 里的 `buildPrompt()` 把材料拼成一条消息：学习者是谁、项目、资料在哪、底稿、`answer-spec.md` 全文、这一页是怎么一路长出来的、这一页最近 5 个问答、是不是在备注卡片里问的、问题本身。发到 `api/ask`，服务用 `runAgent()` 起 `claude -p`（Opus，思考力度 high）。回答是一行一个 JSON（文字块、图块），服务边收边转给页面，页面边收边画，写完存成 `data/qa/<id>.json`。
@@ -25,7 +25,9 @@
 
 ## 换成别的 AI（Codex 等）
 
-只有 `serve.mjs` 的 `startAgent()` 在调 `claude -p`：输入是一段文字（提示词），输出要边写边交出文字（`onDelta`），查资料时报个状态（`onStatus`），最后给出全文。换成别的命令行 AI，改这一个函数，再照 `CLAUDE_TOOLS` 的意思给它同样的权限（能上网、只读项目文件夹、只写 `files/`、不能运行命令）。画图的质量要实际问几个问题看看，回答格式在 `answer-spec.md`。
+现在有两种：`startClaude()`（`claude -p`）和 `startAgy()`（Antigravity 的 `agy`），`startAgent()` 按 `agentName()` 选一个（环境变量 `VIBE_LEARNING_AGENT` > `settings.json` 的 `agent` > 装了哪个，Windows 先 agy）。两者共用 `launch()`：起进程、提示词从 stdin 进、一行一个 JSON 交给解析函数、停止时杀整个进程树。agy 的权限办法和它挡不住的地方见 `docs/design.md`「页面里的 AI」。
+
+再加一种：写一个 `startXxx()`，输入是一段文字（提示词），输出要边写边交出文字（`onDelta`），查资料时报个状态（`onStatus`），最后给出全文，在 `startAgent()` 和 `AGENTS` 里登记；再照 `CLAUDE_TOOLS` 的意思给它同样的权限（能上网、只读项目文件夹、只写 `files/`、不能运行命令）。画图的质量要实际问几个问题看看，回答格式在 `answer-spec.md`。
 
 ## 文件
 
@@ -33,6 +35,7 @@
 |---|---|
 | `SKILL.md` | Claude Code 的 skill：打开、我想学 X、更新、能读整台电脑、出问题、卸载 |
 | `install.sh` | 安装和更新（Mac）：下载到 `~/.claude/skills/vibe-learning/`、找或下载 Node、运行 `setup.mjs` |
+| `install.ps1` | 安装和更新（Windows）：找 agy 或 claude、下载到 Antigravity 插件文件夹、找或下载 Node、运行 `setup.mjs`。文件不带 BOM（带了 `irm \| iex` 会认错第一行），本地运行用 `Get-Content -Raw -Encoding UTF8 install.ps1 \| iex`，别用 `-File` |
 | `setup.mjs` | 装好以后做的事：检查 Claude Code、做图标、桌面快捷方式、打开首页，最后打印给用户的几句用法 |
 | `serve.mjs` | 本机服务，也是命令行：`node serve.mjs` 打开首页，`node serve.mjs <项目>` 打开某个项目，`stop` 关掉，`run` 前台运行。首页、开新项目（后台开题）、学习页、存取问答、提问都在这里 |
 | `render.mjs` | 现场把 `topic.json` 和回答格式填进 `template.html`；首页的项目列表；检查一个项目的数据格式 |
@@ -44,6 +47,9 @@
 | `check.mjs` | `node check.mjs <项目目录>`：查数据格式，再用无头 Chrome 打开学习页，宽屏、中等窗口、大屏、手机各一次，把各项交互都点一遍 |
 | `e2e.mjs` | `node e2e.mjs <服务地址> <一句话> <截图目录>`：用 Chrome 调试协议按真实时间走一遍「首页写一句话 → 跳进新项目 → 等回答写完」，会真的花一次回答的额度 |
 | `mac/make-app.mjs` | `node mac/make-app.mjs [文件夹]`：做「Vibe Learning.app」，点它等于运行 `node serve.mjs`。应用里记着 node、这个文件夹的位置和做的时候的 PATH；每次打开从登录 shell 里取代理设置交给 claude。名字不要改：改了，用户桌面上的快捷方式会失效 |
+| `win/make-shortcut.mjs` | Windows 上的「图标」：数据目录里写 `launch.vbs`（记着 node 和这个文件夹的位置，不弹黑框地运行 `node serve.mjs`，出错弹提示框，输出写进 `launch.log`），桌面和开始菜单放指向它的「Vibe Learning.lnk」。名字不要改 |
+| `win/make-icon.mjs`、`win/icon.ico`、`win/logo.png` | 从 `mac/icon.svg` 用无头 Chrome 做 Windows 图标和 Antigravity 插件图标；改了 `icon.svg` 运行一次 `node win/make-icon.mjs` |
+| `win/plugin.json` | Antigravity 插件的说明，`setup.mjs` 照它写到插件文件夹里 |
 | `mac/icon.svg`、`mac/icon.icns` | 应用的图标。改了 `icon.svg`，用无头 Chrome 截成 1024 的透明 PNG，`sips` 缩成各个尺寸，`iconutil` 生成 `icon.icns`。图里不要自带阴影，系统会加 |
 | `vendor/` | 页面用的开源库（marked、DOMPurify、KaTeX），服务从 `/_vendor/` 发给页面，不从 CDN 取 |
 | `docs/design.md` | 设计记录 |
@@ -69,6 +75,7 @@
 
 ## 测试
 
+- **Windows**：`check.mjs`、`e2e.mjs` 自己找 Chrome 或 Edge（`CHROME` 可指定），截图用 `"C:\Program Files\Google\Chrome\Application\chrome.exe"`，同样的参数；`check.mjs` 固定浅色（系统是深色时颜色检查会对不上）。PowerShell 里设环境变量：`$env:VIBE_LEARNING_HOME='<临时目录>'; $env:VIBE_LEARNING_PORT='4188'; node serve.mjs run`。测安装：同样那几个环境变量，再加 `VIBE_LEARNING_GEMINI_CONFIG=<临时目录>\config.json`、`VIBE_LEARNING_DIR=<临时目录>\plugins\vibe-learning\skills\vibe-learning`，运行 `Get-Content -Raw -Encoding UTF8 install.ps1 | iex`。要重启正开着的服务，直接 `node serve.mjs`（代码变了会自己重启）。
 - 截图只看得到静态画面，滚动、溢出、图有没有画出来靠 `check.mjs`。看效果用无头 Chrome 截图：`"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --screenshot=<文件> --window-size=1500,1000 --virtual-time-budget=6000 <地址>`。
 - 要测真实的提问、开题，另起一个服务，用临时的数据目录和端口（`VIBE_LEARNING_HOME=<临时目录> VIBE_LEARNING_PORT=4188 node serve.mjs run`），测完删掉，别动学习者真实的数据。关这个测试服务用 `VIBE_LEARNING_PORT=4188 node serve.mjs stop`，不要用 `pkill -f "serve.mjs run"`：学习者自己的服务也是这条命令，会被一起关掉。
 - 测安装：`VIBE_LEARNING_SOURCE=<本地文件夹> VIBE_LEARNING_DIR=<临时目录>/skill VIBE_LEARNING_HOME=<临时目录>/data VIBE_LEARNING_APP_DIR=<临时目录>/apps VIBE_LEARNING_DESKTOP=<临时目录>/desktop VIBE_LEARNING_NO_OPEN=1 bash install.sh`，不碰真的「应用程序」、桌面和 skill。
