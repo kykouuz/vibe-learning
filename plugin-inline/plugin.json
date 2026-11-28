@@ -1,0 +1,12 @@
+{
+  "name": "vibe-learning-inline",
+  "displayName": "Vibe Learning Inline",
+  "version": "0.1.0",
+  "description": "直接在 Antigravity 对话区域内进行实时交互式学习：边讲边画步进图、选词标黄落盘、选词一键追问、闭卷复述纠错与思维模型收藏，不依赖侧边栏浏览器。",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "在对话里用 Vibe Learning 边讲边画：TCP 三次握手为什么必须三次？",
+    "在对话里用 Vibe Learning 讲讲大模型是怎么一个字一个字吐出回答的？",
+    "打开我的 Vibe Learning 知识地图和思维模型库"
+  ]
+}

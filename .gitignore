@@ -5,3 +5,6 @@ node_modules/
 local/
 # 本机学习数据（通过 VIBE_LEARNING_HOME 放到项目内时忽略）
 vibe-LearningData/
+# 对话内插件构建产物
+plugin-inline/dist/
+
