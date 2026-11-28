@@ -54,7 +54,7 @@ bash "$VL/install.sh"
 Windows（PowerShell）：
 
 ```
-irm https://raw.githubusercontent.com/Tasihi89/vibe-learning/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/kykouuz/vibe-learning/main/install.ps1 | iex
 ```
 
 会下载最新版、重新做图标、重启服务，学习记录不动。跑完把最后那段「装好了」的话照着告诉他。

@@ -1,6 +1,6 @@
 # Vibe Learning：在 Windows 上安装，或者更新到最新。
 #
-#   irm https://raw.githubusercontent.com/Tasihi89/vibe-learning/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/kykouuz/vibe-learning/main/install.ps1 | iex
 #
 # 本地已经有这个文件时：Get-Content -Raw -Encoding UTF8 install.ps1 | iex
 # （文件不带 BOM：带了 irm | iex 会把第一行认错；Windows PowerShell 5.1 用 -File 运行会把中文读成乱码，所以别用 -File）
@@ -24,7 +24,7 @@ function Install-VibeLearning {
   try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-  $Repo = 'Tasihi89/vibe-learning'
+  $Repo = 'kykouuz/vibe-learning'
   $Branch = 'main'
   $Dir = if ($env:VIBE_LEARNING_DIR) { $env:VIBE_LEARNING_DIR } else { Join-Path $HOME '.gemini\config\plugins\vibe-learning\skills\vibe-learning' }
   $Data = if ($env:VIBE_LEARNING_HOME) { $env:VIBE_LEARNING_HOME } else { Join-Path $HOME '.vibe-learning' }
@@ -35,7 +35,7 @@ function Install-VibeLearning {
   # 一个文件夹的内容照搬到另一个（多的删掉），不带 .git 和 local
   function Mirror($from, $to) {
     New-Item -ItemType Directory -Force -Path $to | Out-Null
-    robocopy $from $to /MIR /XD .git local /NFL /NDL /NJH /NJS /NP | Out-Null
+    robocopy $from $to /MIR /XD .git local vibe-LearningData /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { Fail "复制文件失败：$from -> $to" }
     $global:LASTEXITCODE = 0
   }

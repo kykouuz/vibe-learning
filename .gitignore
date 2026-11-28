@@ -3,3 +3,5 @@ node_modules/
 *.tmp
 # 维护者自己的笔记、课程工具、旧的提交记录：只在本机，不上传
 local/
+# 本机学习数据（通过 VIBE_LEARNING_HOME 放到项目内时忽略）
+vibe-LearningData/
