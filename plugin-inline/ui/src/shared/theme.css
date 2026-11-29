@@ -1,0 +1,280 @@
+/* 共享主题变量与基础控件：自动映射 Antigravity 宿主浅色/深色主题 */
+:root {
+  color-scheme: light dark;
+  --sheet: var(--color-background-primary, #ffffff);
+  --paper: var(--color-background-secondary, #f4f6f9);
+  --code-bg: var(--color-background-tertiary, #edf0f4);
+  --ink: var(--color-text-primary, #16202b);
+  --ink-2: var(--color-text-secondary, #465363);
+  --ink-3: var(--color-text-tertiary, #7a8491);
+  --rule: var(--color-border-primary, #dce1e7);
+  --accent: #2e44c6;
+  --accent-ink: #ffffff;
+  --accent-soft: #e8ebfb;
+  --marker: #ffe07a;
+  --marker-ink: #352a00;
+  --sel: rgba(46, 68, 198, 0.2);
+  --ok: #1c7a51;
+  --ok-soft: #ddf1e6;
+  --pending: #b4590a;
+  --pending-soft: #fef1e0;
+  --danger: #b3261e;
+  --danger-soft: #fde8e6;
+  --r-contains: #2e44c6;
+  --r-isa: #6b4fbb;
+  --r-needs: #0f7b8a;
+  --r-causes: #b4590a;
+  --r-contrast: #b3261e;
+  --r-extends: #1c7a51;
+  --r-example: #7a8491;
+  --f-display: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
+  --f-body: var(--font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif);
+  --f-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --radius: 12px;
+}
+
+:root[data-theme="dark"],
+:root.dark {
+  --sheet: var(--color-background-primary, #161c24);
+  --paper: var(--color-background-secondary, #0f141a);
+  --code-bg: var(--color-background-tertiary, #1c242e);
+  --ink: var(--color-text-primary, #e3e8ee);
+  --ink-2: var(--color-text-secondary, #a8b2be);
+  --ink-3: var(--color-text-tertiary, #737e8a);
+  --rule: var(--color-border-primary, #2a3441);
+  --accent: #8d9cff;
+  --accent-ink: #0f141a;
+  --accent-soft: #222a4d;
+  --marker: #d8b43f;
+  --marker-ink: #171200;
+  --sel: rgba(141, 156, 255, 0.32);
+  --ok: #5bc693;
+  --ok-soft: #163126;
+  --pending: #f0a35e;
+  --pending-soft: #352514;
+  --danger: #f2867c;
+  --danger-soft: #3b1d1b;
+  --r-contains: #8d9cff;
+  --r-isa: #b9a4f5;
+  --r-needs: #5cc3d1;
+  --r-causes: #f0a35e;
+  --r-contrast: #f2867c;
+  --r-extends: #5bc693;
+  --r-example: #9aa4b0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --sheet: var(--color-background-primary, #161c24);
+    --paper: var(--color-background-secondary, #0f141a);
+    --code-bg: var(--color-background-tertiary, #1c242e);
+    --ink: var(--color-text-primary, #e3e8ee);
+    --ink-2: var(--color-text-secondary, #a8b2be);
+    --ink-3: var(--color-text-tertiary, #737e8a);
+    --rule: var(--color-border-primary, #2a3441);
+    --accent: #8d9cff;
+    --accent-ink: #0f141a;
+    --accent-soft: #222a4d;
+    --marker: #d8b43f;
+    --marker-ink: #171200;
+    --sel: rgba(141, 156, 255, 0.32);
+    --ok: #5bc693;
+    --ok-soft: #163126;
+    --pending: #f0a35e;
+    --pending-soft: #352514;
+    --danger: #f2867c;
+    --danger-soft: #3b1d1b;
+    --r-contains: #8d9cff;
+    --r-isa: #b9a4f5;
+    --r-needs: #5cc3d1;
+    --r-causes: #f0a35e;
+    --r-contrast: #f2867c;
+    --r-extends: #5bc693;
+    --r-example: #9aa4b0;
+  }
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 14.5px/1.65 var(--f-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--sel);
+}
+
+button, textarea, input {
+  font: inherit;
+  color: inherit;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--rule);
+  background: var(--sheet);
+  color: var(--ink);
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--rule));
+  color: var(--accent);
+}
+
+.btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.btn.sm {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.btn.ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.btn.ghost:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--paper) 80%, transparent);
+  border-color: var(--rule);
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.btn.primary:hover:not(:disabled) {
+  color: var(--accent-ink);
+  filter: brightness(1.06);
+}
+
+.btn.on {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--rule));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.btn.pending-on {
+  border-color: color-mix(in srgb, var(--pending) 50%, var(--rule));
+  background: var(--pending-soft);
+  color: var(--pending);
+}
+
+.btn.ok-on {
+  border-color: color-mix(in srgb, var(--ok) 50%, var(--rule));
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.btn.danger {
+  border-color: color-mix(in srgb, var(--danger) 60%, var(--rule));
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.btn.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.vl-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 2px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vl-badge.retell {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.vl-state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.vl-state-pill.internalized {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.vl-state-pill.pending {
+  background: var(--pending-soft);
+  color: var(--pending);
+}
+
+.vl-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 120;
+  background: var(--ink);
+  color: var(--sheet);
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  max-width: min(460px, calc(100vw - 24px));
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+}
+
+.vl-empty {
+  margin: 0;
+  padding: 20px 8px;
+  font-size: 13px;
+  color: var(--ink-3);
+  text-align: center;
+}

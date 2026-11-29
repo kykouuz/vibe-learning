@@ -1,6 +1,6 @@
 {
   "name": "vibe-learning-inline",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Vibe Learning inline interactive learning plugin for Antigravity (MCP App)",
   "type": "module",
   "private": true,
@@ -8,7 +8,9 @@
     "build:ui": "node ui/build.mjs",
     "build:server": "esbuild server/index.mjs --bundle --platform=node --format=esm --target=node20 --outfile=dist/server/server.mjs --banner:js=\"import { createRequire as __vlCreateRequire } from 'node:module'; const require = __vlCreateRequire(import.meta.url);\"",
     "build": "npm run build:ui && npm run build:server",
-    "install:local": "node install-local.mjs"
+    "install:local": "node install-local.mjs",
+    "test": "node test-mcp.mjs",
+    "test:ui": "node test-ui.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^2.0.4",

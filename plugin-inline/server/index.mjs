@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Vibe Learning Inline MCP Server：
-// 把交互式学习卡片（步进 SVG、选词标黄落盘、选词追问、闭卷复述、收藏思维模型、知识地图）
-// 直接渲染在 Antigravity 对话区域内，不依赖侧边栏浏览器。
+// 专注对话区内联交互式学习卡片（card.html）：
+// 步进 SVG / 看全图 / 放大灯箱 / 折叠 / 工作区源码轻联动 / 划词标黄与追问 / 就地追问抽屉 / 闭卷复述纠错。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,33 +14,38 @@ import {
   RESOURCE_MIME_TYPE,
 } from '@modelcontextprotocol/ext-apps/server';
 import {
+  parseDataDirFromArgv,
+  setDataDir,
   ensureTopic,
   newId,
   writeQA,
   getQAWithMeta,
   updateQAMarks,
-  toggleKeepModel,
-  getOverview,
+  listTopics,
   readTopic,
   listQAs,
+  cleanCodeRefs,
 } from './storage.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const APP_URI = 'ui://vibe-learning-inline/card.html';
+const cliDataDir = parseDataDirFromArgv(process.argv.slice(2));
+if (cliDataDir) setDataDir(cliDataDir);
 
-// 支持环境变量覆盖 HTML 路径，方便改界面后免重启即时生效
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CARD_URI = 'ui://vibe-learning-inline/card.html';
+
 function readCardHtml() {
   const candidates = [
+    process.env.VL_INLINE_CARD_HTML,
     process.env.VL_INLINE_UI_HTML,
     path.join(__dirname, '..', 'ui', 'card.html'),
-    path.join(__dirname, '..', 'ui', 'dist', 'card.html'),
+    path.join(__dirname, '..', 'dist', 'ui', 'card.html'),
   ].filter(Boolean);
   for (const file of candidates) {
     if (fs.existsSync(file)) {
       return fs.readFileSync(file, 'utf8');
     }
   }
-  throw new Error('找不到内联卡片 HTML 文件，请先运行 npm run build。');
+  throw new Error('找不到内联卡片 UI 资源 card.html，请先运行 npm run build。');
 }
 
 // ---------- 参数校验 Schema ----------
@@ -103,42 +108,47 @@ const MarkSchema = z.object({
   text: z.string().min(1),
 });
 
+const CodeRefSchema = z.object({
+  label: z.string().optional().describe('显示在胶囊里的短标签，例如 authMiddleware.ts'),
+  path: z.string().min(1).describe('工作区源码文件的绝对路径'),
+  line: z.number().int().min(1).optional().describe('可选：关键代码所在行号'),
+});
+
+// App-only 工具统一同时返回 content JSON 与 structuredContent
+function appJsonResult(payload) {
+  return {
+    content: [{ type: 'text', text: JSON.stringify(payload) }],
+    structuredContent: payload,
+  };
+}
+
 // ---------- 初始化 MCP Server ----------
 const server = new McpServer(
-  { name: 'vibe-learning-inline', version: '0.1.0' },
+  { name: 'vibe-learning-inline', version: '0.3.0' },
   { capabilities: { resources: {}, tools: {} } },
 );
 
-// 注册内联卡片 UI 资源（MCP App 协议）
 registerAppResource(
   server,
   'Vibe Learning Card',
-  APP_URI,
+  CARD_URI,
   {
-    description: '对话区内联交互式学习卡片（支持步进 SVG、选词标黄、选词追问、闭卷复述与知识地图）',
-    _meta: {
-      ui: {
-        prefersBorder: false,
-      },
-    },
+    description: '对话区内联交互式学习卡片（步进图/看全图/放大、划词标黄、就地追问抽屉、闭卷复述与源码联动）',
+    _meta: { ui: { prefersBorder: false } },
   },
   async () => ({
     contents: [
       {
-        uri: APP_URI,
+        uri: CARD_URI,
         mimeType: RESOURCE_MIME_TYPE,
         text: readCardHtml(),
-        _meta: {
-          ui: {
-            prefersBorder: false,
-          },
-        },
+        _meta: { ui: { prefersBorder: false } },
       },
     ],
   }),
 );
 
-// ---------- 1. AI 可调用的工具（结果直接内联渲染在对话区） ----------
+// ---------- 1. 模型可见工具（Model-visible，全部内联渲染，绝不声明 aux_pane / global） ----------
 
 registerAppTool(
   server,
@@ -146,46 +156,50 @@ registerAppTool(
   {
     title: '渲染交互式学习卡片',
     description:
-      '把一次带图的教学回答（支持静态 SVG 图 draw、一步步翻的边讲边画图 steps、对比表 compare、公式 formula、代码实物 instance）直接渲染为对话区内的交互卡片，并保存到 ~/.vibe-learning/。卡片支持学习者翻页、选词标黄、选词追问和闭卷复述。',
+      '把一次带图的教学回答（draw 静态图 / steps 步进图 / compare 对比表 / formula 公式 / instance 实物）直接内联渲染在对话区，并保存到插件专属数据目录。支持绑定工作区源码 codeRefs 供学习者一键打开对照。',
     inputSchema: z.object({
       slug: z
         .string()
         .optional()
-        .describe('已有学习项目的 slug（同一主题接着问时传入，省略则自动新建项目）'),
+        .describe('已有学习主题的 slug（同一主题接着问时传入，省略则自动新建）'),
       topicTitle: z
         .string()
         .optional()
-        .describe('新主题的短标题（6 到 16 个字），例如「TCP 三次握手」'),
+        .describe('新主题短标题（6 到 20 字），例如「TCP 三次握手」或「登录鉴权流转」'),
       topicScope: z.string().optional().describe('一句话说明这个主题想弄懂什么'),
+      topicBrief: z.string().optional().describe('可选：主题核心背景、术语或涉及模块摘要'),
       question: z.string().min(1).describe('学习者这次问的问题'),
       blocks: z.array(BlockSchema).min(1).describe('回答内容块：简短文字块 + 至少一张可视化图块'),
       thread: z
         .string()
         .optional()
-        .describe('如果是针对某段话的追问分支，传分支 thread id（首次追问可省略，服务端自动生成）'),
-      anchor: AnchorSchema.optional().describe('如果学习者是从某条回答中选中一段来追问的，填入锚点信息'),
+        .describe('追问分支 thread id（首次追问可省略，服务端自动生成）'),
+      anchor: AnchorSchema.optional().describe('从原回答划选片段发起追问时填入锚点信息'),
+      codeRefs: z
+        .array(CodeRefSchema)
+        .optional()
+        .describe('结合当前工作区代码学习时，附上相关源码文件的绝对路径供点击打开'),
     }),
-    _meta: {
-      ui: {
-        resourceUri: APP_URI,
-      },
-    },
+    _meta: { ui: { resourceUri: CARD_URI } },
   },
   async (args) => {
     const topic = ensureTopic({
       slug: args.slug,
       title: args.topicTitle,
       scope: args.topicScope,
+      brief: args.topicBrief,
       question: args.question,
     });
 
     const thread = args.thread || (args.anchor ? newId() : undefined);
+    const refs = cleanCodeRefs(args.codeRefs);
     const qa = {
       id: newId(),
       at: new Date().toISOString(),
       q: args.question.trim(),
       ...(thread ? { thread } : {}),
       ...(args.anchor ? { anchor: args.anchor } : {}),
+      ...(refs.length ? { codeRefs: refs } : {}),
       blocks: args.blocks,
     };
 
@@ -218,10 +232,10 @@ registerAppTool(
   {
     title: '渲染复述纠错对比卡片',
     description:
-      '学习者用自己的话复述理解后，把「你讲的模型（标红错处、虚线补漏）」和「改对的模型（标黄改动）」渲染为对话内对比卡片，支持一键收进思维模型库。',
+      '学习者闭卷用自己的话复述理解后，把「你讲的模型（标红错处、虚线补漏）」和「改对的模型（标黄改动）」渲染为对话内对比卡片。',
     inputSchema: z.object({
-      slug: z.string().min(1).describe('所属学习项目的 slug'),
-      sourceQaId: z.string().min(1).describe('被复述的那条原问答 id'),
+      slug: z.string().min(1).describe('所属学习主题的 slug'),
+      sourceQaId: z.string().min(1).describe('被复述的原问答 id'),
       learnerRetell: z.string().min(1).describe('学习者自己复述的原话'),
       blocks: z
         .array(BlockSchema)
@@ -229,11 +243,7 @@ registerAppTool(
         .describe('评语文字块 + 1 到 2 张 draw SVG 图（你讲的模型 + 改对的模型）'),
       thread: z.string().optional().describe('可选：已有复述分支的 thread id'),
     }),
-    _meta: {
-      ui: {
-        resourceUri: APP_URI,
-      },
-    },
+    _meta: { ui: { resourceUri: CARD_URI } },
   },
   async (args) => {
     const topic = ensureTopic({ slug: args.slug, question: args.learnerRetell });
@@ -254,7 +264,7 @@ registerAppTool(
       content: [
         {
           type: 'text',
-          text: `已渲染复述对比卡片并保存。slug=${topic.slug}，qaId=${qa.id}，thread=${thread}，对应原回答 qaId=${args.sourceQaId}。学习者可在卡片右上角将改对的图收进思维模型。`,
+          text: `已渲染复述对比卡片并保存。slug=${topic.slug}，qaId=${qa.id}，thread=${thread}，对应原回答 qaId=${args.sourceQaId}。`,
         },
       ],
       structuredContent: {
@@ -265,76 +275,26 @@ registerAppTool(
   },
 );
 
-registerAppTool(
-  server,
-  'vl_render_overview',
-  {
-    title: '渲染学习地图与思维模型库',
-    description:
-      '在对话区内渲染当前学习项目的知识探索地图、所有学过的主题，以及收藏的思维模型图集。',
-    inputSchema: z.object({
-      slug: z.string().optional().describe('可选：指定某个学习项目的 slug 以查看它的知识地图'),
-      tab: z
-        .enum(['map', 'models', 'topics'])
-        .optional()
-        .describe('默认打开的标签页：map（当前主题地图）、models（思维模型库）、topics（学过的主题）'),
-    }),
-    _meta: {
-      ui: {
-        resourceUri: APP_URI,
-      },
-    },
-  },
-  async (args) => {
-    const overview = getOverview(args.slug);
-    const defaultTab = args.tab || (overview.activeTopic ? 'map' : 'topics');
-    return {
-      content: [
-        {
-          type: 'text',
-          text: `已渲染学习总览卡片（${overview.topics.length} 个主题，${overview.models.length} 个已收藏思维模型${overview.activeTopic ? `，当前主题「${overview.activeTopic.title}」共 ${overview.qas.length} 条记录` : ''}）。`,
-        },
-      ],
-      structuredContent: {
-        mode: 'overview',
-        tab: defaultTab,
-        slug: args.slug || '',
-        ...overview,
-      },
-    };
-  },
-);
-
-// ---------- 2. 仅卡片界面可调用的工具（对 AI 隐藏） ----------
+// ---------- 2. 仅卡片界面可见工具（仅保留 2 个已放行的基础工具） ----------
 
 registerAppTool(
   server,
   'vl_app_get_qa',
   {
     title: '读取单条问答最新状态',
-    description: '卡片重新加载时拉取最新的标记、收藏与追问记录',
+    description: '拉取指定问答最新的标黄、追问摘要与复述记录；若该问答属于追问分支，同时返回整条分支的完整问答供原卡片抽屉展示',
     inputSchema: z.object({
       slug: z.string().min(1),
       qaId: z.string().min(1),
     }),
-    _meta: {
-      ui: {
-        visibility: ['app'],
-      },
-    },
+    _meta: { ui: { visibility: ['app'] } },
   },
   async ({ slug, qaId }) => {
     const payload = getQAWithMeta(slug, qaId);
     if (!payload) {
-      return {
-        isError: true,
-        content: [{ type: 'text', text: '找不到这条问答记录。' }],
-      };
+      return { isError: true, content: [{ type: 'text', text: `找不到这条问答记录（${slug}/${qaId}）。` }] };
     }
-    return {
-      content: [{ type: 'text', text: 'ok' }],
-      structuredContent: payload,
-    };
+    return appJsonResult(payload);
   },
 );
 
@@ -343,110 +303,44 @@ registerAppTool(
   'vl_app_save_marks',
   {
     title: '保存荧光笔标记',
-    description: '在本地 qa JSON 中持久保存或更新荧光笔标黄',
+    description: '在本地 QA 文件中即时持久保存或更新荧光笔标黄',
     inputSchema: z.object({
       slug: z.string().min(1),
       qaId: z.string().min(1),
       marks: z.array(MarkSchema).optional(),
       qmarks: z.array(MarkSchema).optional(),
     }),
-    _meta: {
-      ui: {
-        visibility: ['app'],
-      },
-    },
+    _meta: { ui: { visibility: ['app'] } },
   },
   async ({ slug, qaId, marks, qmarks }) => {
     const qa = updateQAMarks(slug, qaId, { marks, qmarks });
     if (!qa) {
-      return {
-        isError: true,
-        content: [{ type: 'text', text: '保存标记失败：找不到该问答。' }],
-      };
+      return { isError: true, content: [{ type: 'text', text: `保存标记失败：找不到该问答（${slug}/${qaId}）。` }] };
     }
-    return {
-      content: [{ type: 'text', text: 'saved' }],
-      structuredContent: { marks: qa.marks || [], qmarks: qa.qmarks || [] },
-    };
+    return appJsonResult({ marks: qa.marks || [], qmarks: qa.qmarks || [] });
   },
 );
 
-registerAppTool(
-  server,
-  'vl_app_toggle_keep',
-  {
-    title: '收藏或取消思维模型',
-    description: '切换复述卡片中某张图的思维模型收藏状态',
-    inputSchema: z.object({
-      slug: z.string().min(1),
-      qaId: z.string().min(1),
-      blockIndex: z.number().int().min(0),
-    }),
-    _meta: {
-      ui: {
-        visibility: ['app'],
-      },
-    },
-  },
-  async ({ slug, qaId, blockIndex }) => {
-    const res = toggleKeepModel(slug, qaId, blockIndex);
-    if (!res) {
-      return {
-        isError: true,
-        content: [{ type: 'text', text: '无法切换收藏状态。' }],
-      };
-    }
-    return {
-      content: [{ type: 'text', text: res.kept ? 'kept' : 'removed' }],
-      structuredContent: { kept: res.kept },
-    };
-  },
-);
-
-registerAppTool(
-  server,
-  'vl_app_get_overview',
-  {
-    title: '刷新学习总览',
-    description: '在总览卡片中切换主题或刷新思维模型库',
-    inputSchema: z.object({
-      slug: z.string().optional(),
-    }),
-    _meta: {
-      ui: {
-        visibility: ['app'],
-      },
-    },
-  },
-  async ({ slug }) => {
-    const overview = getOverview(slug);
-    return {
-      content: [{ type: 'text', text: 'ok' }],
-      structuredContent: overview,
-    };
-  },
-);
-
-// 额外提供一个只读查询工具给 AI（纯文本，不渲染卡片），方便 AI 在续学旧主题或复述前快速查到原回答和底稿
+// ---------- 3. 纯文本只读工具（供 AI 核对原回答与底稿） ----------
 server.registerTool(
   'vl_read_topic',
   {
-    title: '读取学习项目与原回答',
+    title: '读取学习主题与原回答',
     description:
-      '当学习者继续之前的主题、或在卡片里点了「追问 / 复述」时，用这个工具读取 ~/.vibe-learning/<slug>/ 下的主题信息、最近问答或指定的原问答全文与 SVG，不渲染界面。',
+      '当学习者继续之前的主题、或在卡片里发起追问/复述时，用这个工具读取插件数据目录下的主题底稿、最近问答或指定原问答全文与 SVG，不渲染界面。',
     inputSchema: z.object({
-      slug: z.string().optional().describe('项目 slug；不传则列出所有已有学习项目'),
-      qaId: z.string().optional().describe('可选：指定某条问答 id，返回它的完整文字与图'),
+      slug: z.string().optional().describe('主题 slug；不传则列出所有已有学习主题'),
+      qaId: z.string().optional().describe('可选：指定某条问答 id，返回它的完整文字、SVG 与源码引用'),
     }),
   },
-  async ({ slug, qaId }) => {
+  async ({ slug, qaId } = {}) => {
     if (!slug) {
-      const overview = getOverview();
+      const topics = listTopics();
       return {
         content: [
           {
             type: 'text',
-            text: JSON.stringify({ topics: overview.topics.slice(0, 15) }, null, 2),
+            text: JSON.stringify({ topics: topics.slice(0, 20) }, null, 2),
           },
         ],
       };
@@ -455,7 +349,7 @@ server.registerTool(
     if (!topic) {
       return {
         isError: true,
-        content: [{ type: 'text', text: `找不到项目 slug="${slug}"` }],
+        content: [{ type: 'text', text: `找不到主题 slug="${slug}"` }],
       };
     }
     const all = listQAs(slug);
@@ -464,23 +358,31 @@ server.registerTool(
       if (!target) {
         return {
           isError: true,
-          content: [{ type: 'text', text: `项目 ${slug} 中找不到 qaId="${qaId}"` }],
+          content: [{ type: 'text', text: `主题 ${slug} 中找不到 qaId="${qaId}"` }],
         };
       }
       return {
         content: [
           {
             type: 'text',
-            text: JSON.stringify({ topic: { slug: topic.slug, title: topic.title, scope: topic.scope, brief: topic.brief }, qa: target }, null, 2),
+            text: JSON.stringify(
+              {
+                topic: { slug: topic.slug, title: topic.title, scope: topic.scope, brief: topic.brief },
+                qa: target,
+              },
+              null,
+              2,
+            ),
           },
         ],
       };
     }
-    const recent = all.slice(-6).map((q) => ({
+    const recent = all.slice(-8).map((q) => ({
       id: q.id,
       q: q.q,
       thread: q.thread || '',
       anchor: q.anchor || null,
+      codeRefs: q.codeRefs || [],
       summary: (q.blocks || [])
         .map((b) =>
           b.t === 'text'
@@ -496,7 +398,11 @@ server.registerTool(
       content: [
         {
           type: 'text',
-          text: JSON.stringify({ topic, recentCount: recent.length, totalCount: all.length, recent }, null, 2),
+          text: JSON.stringify(
+            { topic, recentCount: recent.length, totalCount: all.length, recent },
+            null,
+            2,
+          ),
         },
       ],
     };

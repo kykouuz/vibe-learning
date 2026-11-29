@@ -13,8 +13,8 @@ const targetDir =
   path.join(os.homedir(), '.gemini', 'config', 'plugins', 'vibe-learning-inline');
 
 const serverSrc = path.join(__dirname, 'dist', 'server', 'server.mjs');
-const uiSrc = path.join(__dirname, 'dist', 'ui', 'card.html');
-if (!fs.existsSync(serverSrc) || !fs.existsSync(uiSrc)) {
+const cardSrc = path.join(__dirname, 'dist', 'ui', 'card.html');
+if (!fs.existsSync(serverSrc) || !fs.existsSync(cardSrc)) {
   console.error('请先在 plugin-inline 目录下运行 npm run build。');
   process.exit(1);
 }
@@ -27,11 +27,15 @@ const copy = (from, to) => {
 copy(path.join(__dirname, 'plugin.json'), path.join(targetDir, 'plugin.json'));
 copy(path.join(__dirname, 'mcp_config.json'), path.join(targetDir, 'mcp_config.json'));
 copy(serverSrc, path.join(targetDir, 'server', 'server.mjs'));
-copy(uiSrc, path.join(targetDir, 'ui', 'card.html'));
+copy(cardSrc, path.join(targetDir, 'ui', 'card.html'));
 copy(
   path.join(__dirname, 'skills', 'vibe-learning-inline', 'SKILL.md'),
   path.join(targetDir, 'skills', 'vibe-learning-inline', 'SKILL.md'),
 );
+
+// 清理已移除的旧 hub.html
+const staleHub = path.join(targetDir, 'ui', 'hub.html');
+if (fs.existsSync(staleHub)) fs.unlinkSync(staleHub);
 
 const logoSrc = path.join(repoRoot, 'win', 'logo.png');
 if (fs.existsSync(logoSrc)) {

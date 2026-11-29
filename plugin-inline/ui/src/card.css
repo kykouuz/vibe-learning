@@ -1,0 +1,286 @@
+/* 对话区内联卡片专用样式：绝不使用 100vh / height: 100%，以免干扰 auto-resize */
+.vl-shell {
+  position: relative;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  overflow: visible;
+}
+
+.vl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--paper) 65%, var(--sheet));
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
+.vl-shell.collapsed .vl-head {
+  border-bottom: 0;
+  border-radius: var(--radius);
+}
+
+.vl-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.vl-collapsed-q {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.vl-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+/* 主体内容区 */
+.vl-body {
+  padding: 13px 15px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vl-anchor-quote {
+  border-left: 3px solid var(--marker);
+  padding: 4px 10px;
+  margin: 0;
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--marker) 16%, transparent);
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.vl-q {
+  margin: 0;
+  font: 600 16px/1.4 var(--f-display);
+  color: var(--ink);
+}
+
+.vl-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 划词紧凑浮条（仅 3 项：一键讲讲 / 附到输入框 / 标黄） */
+.selbar {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--ink);
+  color: var(--sheet);
+  border-radius: 9px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
+}
+
+.selbar button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.selbar button:hover {
+  background: color-mix(in srgb, var(--sheet) 18%, transparent);
+}
+
+/* 已派生追问芯片条 */
+.vl-children {
+  border-top: 1px solid var(--rule);
+  padding: 8px 15px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.vl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+
+.vl-chip:hover,
+.vl-chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* 原卡片底部追问就地展开抽屉 */
+.vl-note-drawer {
+  border-top: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--paper) 62%, var(--sheet));
+  border-radius: 0 0 var(--radius) var(--radius);
+  display: flex;
+  flex-direction: column;
+}
+
+.vl-note-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.vl-note-drawer-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.vl-note-drawer-body {
+  padding: 12px 15px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.vl-note-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--rule);
+}
+
+.vl-note-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.vl-note-q {
+  margin: 0;
+  font: 600 14.5px/1.4 var(--f-display);
+  color: var(--ink);
+}
+
+/* 闭卷复述遮罩与底部输入抽屉 */
+.vl-blindfold {
+  border: 1.5px dashed var(--rule);
+  border-radius: 10px;
+  padding: 18px 16px;
+  text-align: center;
+  background: color-mix(in srgb, var(--paper) 80%, var(--sheet));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.vl-blindfold p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+
+.vl-drawer {
+  border-top: 1px solid var(--rule);
+  padding: 12px 15px;
+  background: color-mix(in srgb, var(--paper) 75%, var(--sheet));
+  border-radius: 0 0 var(--radius) var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vl-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.vl-drawer textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 58px;
+  max-height: 150px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--sheet);
+  padding: 8px 10px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.vl-drawer textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.vl-drawer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 加载态 */
+.vl-loading {
+  padding: 18px 15px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+}
+
+.vl-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: vl-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes vl-pulse {
+  50% { opacity: 0.25; }
+}

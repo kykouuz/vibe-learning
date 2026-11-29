@@ -1,23 +1,22 @@
-# Vibe Learning Inline（Antigravity 对话内交互式学习插件）
+# Vibe Learning Inline（Antigravity 原生插件）
 
-把 Vibe Learning 的核心学习体验做成 Antigravity 的 **MCP App 插件**，直接在对话流内部渲染交互卡片，不打开外部网页，也不依赖侧边栏浏览器。
+基于 Antigravity MCP Apps（SEP-1865）打造的对话区内联交互式图解学习插件，专注轻量无干扰的对话内学习体验：
 
-## 核心能力（MVP）
+- **边讲边画步进 SVG 图**：支持单步翻页、「看全图」切换、点击放大灯箱
+- **极简顶栏与一键折叠**：随时将卡片收成一行，长对话保持清爽
+- **工作区源码轻联动**：结合代码学习时，点击源码胶囊或 SVG `data-file` 节点直接用 Antigravity `fileView` 打开对应文件
+- **划词标黄与就地追问**：划选正文或 SVG 文字弹出「一键讲讲」「附到输入框」「标黄/取消标黄」；点击卡片底部追问芯片，在原卡片底部抽屉就地展开历史追问与步进图（零 AI 额度）
+- **闭卷复述对比纠错**：盖住原回答用自己的话讲一遍，AI 对比画出「你讲的模型」与「改对的模型」
 
-- **边讲边画步进图（`steps`）与静态图（`draw`）**：支持 `data-step` 逐步亮出、`data-say` 翻页变淡、键盘左右键翻页，以及 `compare` / `formula` / `instance`。
-- **选词标黄落盘**：在卡片正文或 SVG 图文字中划选任意片段，点击「标黄」即时持久化到 `~/.vibe-learning/<slug>/data/qa/<id>.json`，与原网页版完全互通。
-- **选词一键追问 / 附到下条消息**：通过 MCP Apps SDK 的 `sendMessage` 和 `updateModelContext`，直接驱动当前对话里的 Antigravity 主 AI 继续追问。
-- **闭卷复述 + 思维模型收藏**：点卡片右上角「复述」盖住原回答凭记忆复述，AI 画出「你讲的模型」和「改对的模型」对照图，支持一键收藏进思维模型库。
-- **知识地图与总览**：在对话里随时查看当前主题的探索树、学过的主题与已收藏的思维模型。
+数据保存在插件专属目录 `${PLUGIN_DATA}`（可通过 `--data_dir` 或 `VL_INLINE_DATA_DIR` 指定），与原网页版 `~/.vibe-learning/` 彻底隔离。
 
-## 构建与本机安装
+## 构建、测试与本机安装
 
 ```bash
 cd plugin-inline
 npm install
 npm run build
-npm test # 或 node test-mcp.mjs
-npm run install:local
+npm test                 # 运行 MCP 协议与存储端到端测试（使用临时目录）
+npm run test:ui          # 运行无头 Chrome 浅/深色视觉与交互回归测试
+npm run install:local    # 安装到 ~/.gemini/config/plugins/vibe-learning-inline/
 ```
-
-安装完成后插件位于 `~/.gemini/config/plugins/vibe-learning-inline/`，Antigravity 会自动发现；新开一轮对话（或从下一轮消息开始）即可直接调用其 MCP 工具与 Skill。

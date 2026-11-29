@@ -2,7 +2,7 @@
   "mcpServers": {
     "vibe-learning-inline": {
       "command": "node",
-      "args": ["${PLUGIN_ROOT}/server/server.mjs"]
+      "args": ["${PLUGIN_ROOT}/server/server.mjs", "--data_dir=${PLUGIN_DATA}"]
     }
   }
 }
